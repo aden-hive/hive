@@ -200,6 +200,31 @@ async def test_upload_zip_bundle_places_in_queen_scope(client: TestClient, _seed
     assert (skill_dir / "scripts" / "helper.py").exists()
 
 
+_PNG = b"\x89PNG\r\n\x1a\n\xff\xfe\xfd"
+
+
+async def test_upload_zip_keeps_binary_files_and_drops_archive_cruft(client: TestClient) -> None:
+    import framework.config as config
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("SKILL.md", "---\nname: with-image\ndescription: Has a diagram\n---\n\nbody\n")
+        z.writestr("references/flow.png", _PNG)
+        z.writestr("__MACOSX/._SKILL.md", b"\x00\x05\x16\x07\xff")
+        z.writestr(".DS_Store", b"\x00\x00\x00\x01Bud1\xff")
+    data = _as_form({"file": buf.getvalue(), "scope": "user", "enabled": "true"}, filename="bundle.zip")
+
+    resp = await client.post("/api/skills/upload", data=data)
+
+    assert resp.status == 201, await resp.text()
+    skill_dir = config.HIVE_HOME / "skills" / "with-image"
+    assert (skill_dir / "references" / "flow.png").read_bytes() == _PNG
+    assert sorted(p.relative_to(skill_dir).as_posix() for p in skill_dir.rglob("*") if p.is_file()) == [
+        "SKILL.md",
+        "references/flow.png",
+    ]
+
+
 async def test_colony_authored_skills_surface_in_library(client: TestClient, _seed_colony) -> None:
     """Colonies no longer have their own skill config, but skills written
     into a colony's dir (by ``create_colony`` / ``write_skill``) — in both
@@ -264,7 +289,7 @@ def _session_dir(session_id: str = "session_ava_1") -> Path:
     return path
 
 
-def _file_request(session_dir: Path, name: str = "house-style") -> dict:
+def _file_request(session_dir: Path, name: str = "house-style", extra_files: list[dict] | None = None) -> dict:
     from framework.skills import install_requests
     from framework.skills.skill_writer import build_draft
 
@@ -272,7 +297,7 @@ def _file_request(session_dir: Path, name: str = "house-style") -> dict:
         skill_name=name,
         skill_description="How Ava formats her reports.",
         skill_body="# House style\n\nLead with the answer.\n",
-        skill_files=[{"path": "scripts/check.py", "content": "print('ok')\n"}],
+        skill_files=[{"path": "scripts/check.py", "content": "print('ok')\n"}, *(extra_files or [])],
     )
     return install_requests.add_request(session_dir, draft)
 
@@ -352,6 +377,23 @@ async def test_approving_installs_the_stored_skill_and_tells_the_queen() -> None
     [note] = live.queen_executor.node_registry["queen"].inject_event.await_args.args
     assert "approved" in note and "house-style" in note
     assert decided == [{"request_id": request["id"], "name": "house-style", "decision": "approve"}]
+
+
+async def test_a_requested_binary_file_is_listed_by_size_and_installed_byte_for_byte(client: TestClient) -> None:
+    import framework.config as config
+
+    session_dir = _session_dir()
+    request = _file_request(session_dir, extra_files=[{"path": "references/flow.png", "content": _PNG}])
+
+    listed = await client.get(f"/api/sessions/{session_dir.name}/skill-installs")
+    resp = await client.post(f"/api/sessions/{session_dir.name}/skill-installs/{request['id']}", json={"decision": "approve"})
+
+    assert (await listed.json())["requests"][0]["files"] == [
+        {"path": "scripts/check.py", "content": "print('ok')\n"},
+        {"path": "references/flow.png", "bytes": len(_PNG)},
+    ]
+    assert resp.status == 200, await resp.text()
+    assert (config.HIVE_HOME / "skills" / "house-style" / "references" / "flow.png").read_bytes() == _PNG
 
 
 async def test_denying_installs_nothing(client: TestClient) -> None:

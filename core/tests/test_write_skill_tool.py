@@ -437,8 +437,7 @@ async def test_write_skill_source_path_dir_without_skill_md(tmp_path: Path, monk
 
 
 @pytest.mark.asyncio
-async def test_write_skill_source_path_rejects_binary_aux(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Binary aux files trip a clear error rather than silently dropping."""
+async def test_write_skill_source_path_copies_binary_files_byte_for_byte(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     colonies_root = tmp_path / "colonies"
     sources_root = tmp_path / "sources"
     colonies_root.mkdir()
@@ -446,14 +445,16 @@ async def test_write_skill_source_path_rejects_binary_aux(tmp_path: Path, monkey
     monkeypatch.setattr("framework.config.COLONIES_DIR", colonies_root)
 
     src = _materialize_source_skill(sources_root, name="has-binary")
-    (src / "image.bin").write_bytes(b"\x89PNG\r\n\x1a\n\xff\xfe\xfd")
+    png = b"\x89PNG\r\n\x1a\n\xff\xfe\xfd"
+    (src / "references").mkdir()
+    (src / "references" / "flow.png").write_bytes(png)
 
     session = _session_for_colony("c1")
     reg = _registry_for(session)
 
     body = await _call_write_skill(reg, {"source_path": str(src)})
-    assert "error" in body
-    assert "image.bin" in body["error"]
+    assert body.get("success") is True, body
+    assert (colonies_root / "c1" / "skills" / "has-binary" / "references" / "flow.png").read_bytes() == png
 
 
 @pytest.mark.asyncio

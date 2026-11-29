@@ -44,6 +44,15 @@ describe("SkillInstallConsent", () => {
     expect(listInstallRequests).toHaveBeenCalledWith("session_ava_1");
   });
 
+  it("lists a binary file by its size", async () => {
+    const withImage = { ...REQUEST, files: [...REQUEST.files, { path: "references/flow.png", bytes: 48_000 }] };
+    listInstallRequests.mockResolvedValue({ requests: [withImage] });
+    render(<SkillInstallConsent sessionId="session_ava_1" refreshKey={0} />);
+
+    expect(await screen.findByText("references/flow.png")).toBeTruthy();
+    expect(screen.getByText("binary, 47 KB")).toBeTruthy();
+  });
+
   it("warns when installing replaces a shared skill", async () => {
     listInstallRequests.mockResolvedValue({ requests: [{ ...REQUEST, replaces: true }] });
     render(<SkillInstallConsent sessionId="session_ava_1" refreshKey={0} />);

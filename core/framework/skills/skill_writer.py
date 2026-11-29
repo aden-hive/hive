@@ -34,10 +34,18 @@ _MAX_DESC_LEN = 1024
 
 @dataclass
 class SkillFile:
-    """Supporting file bundled with a skill (relative path + content)."""
+    """Supporting file bundled with a skill: its path in the folder, and text or (for an image, say) bytes."""
 
     rel_path: Path
-    content: str
+    content: str | bytes
+
+
+def file_content(raw: bytes) -> str | bytes:
+    """A supporting file's content as a ``SkillFile`` carries it: text when it's UTF-8, else the bytes."""
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return raw
 
 
 @dataclass
@@ -95,7 +103,7 @@ def validate_files(raw: list[dict] | None) -> tuple[list[SkillFile] | None, str 
         content = entry.get("content")
         if not isinstance(rel_raw, str) or not rel_raw.strip():
             return None, "skill_files entry missing non-empty 'path'"
-        if not isinstance(content, str):
+        if not isinstance(content, (str, bytes)):
             return None, f"skill_files entry '{rel_raw}' missing string 'content'"
         rel_stripped = rel_raw.strip()
         # Allow './foo' but reject '/foo' — relativizing absolute paths silently
@@ -174,7 +182,8 @@ def write_skill(
         for sf in draft.files:
             full_path = target / sf.rel_path
             full_path.parent.mkdir(parents=True, exist_ok=True)
-            full_path.write_text(sf.content, encoding="utf-8")
+            # Bytes as given: text mode would turn a copied file's \r\n into \r\r\n on Windows.
+            full_path.write_bytes(sf.content if isinstance(sf.content, bytes) else sf.content.encode("utf-8"))
     except OSError as e:
         return None, f"failed to write skill folder {target}: {e}", replaced
     return target, None, replaced

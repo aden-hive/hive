@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, Loader2, Package, X } from "lucide-react";
 import { skillsApi, type SkillInstallRequest } from "@/api/skills";
+import { formatBytes } from "@/lib/attachments";
 
 interface Props {
   /** The session whose queen asked. */
@@ -124,19 +125,29 @@ export default function SkillInstallConsent({ sessionId, refreshKey }: Props) {
             )}
 
             <div className="space-y-1.5">
-              {sections.map((s) => (
-                <details
-                  key={s.path}
-                  className="rounded-lg border border-border/60 bg-muted/20"
-                >
-                  <summary className="cursor-pointer select-none px-3 py-1.5 text-[11px] font-mono text-muted-foreground hover:text-foreground">
-                    {s.path}
-                  </summary>
-                  <pre className="max-h-64 overflow-auto px-3 pb-2 text-[11px] leading-relaxed whitespace-pre-wrap break-words text-foreground">
-                    {s.content}
-                  </pre>
-                </details>
-              ))}
+              {sections.map((s) =>
+                "content" in s ? (
+                  <details
+                    key={s.path}
+                    className="rounded-lg border border-border/60 bg-muted/20"
+                  >
+                    <summary className="cursor-pointer select-none px-3 py-1.5 text-[11px] font-mono text-muted-foreground hover:text-foreground">
+                      {s.path}
+                    </summary>
+                    <pre className="max-h-64 overflow-auto px-3 pb-2 text-[11px] leading-relaxed whitespace-pre-wrap break-words text-foreground">
+                      {s.content}
+                    </pre>
+                  </details>
+                ) : (
+                  <div
+                    key={s.path}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-border/60 bg-muted/20 px-3 py-1.5 text-[11px] text-muted-foreground"
+                  >
+                    <span className="font-mono">{s.path}</span>
+                    <span>binary, {formatBytes(s.bytes)}</span>
+                  </div>
+                ),
+              )}
             </div>
 
             {error && (

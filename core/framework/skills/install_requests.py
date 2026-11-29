@@ -8,13 +8,14 @@ queen says later. Requests survive a page reload and a restart.
 
 from __future__ import annotations
 
+import base64
 import json
 import uuid
 from pathlib import Path
 from typing import Any, Literal
 
 from framework.skills.overrides import utc_now
-from framework.skills.skill_writer import SkillDraft, build_draft
+from framework.skills.skill_writer import SkillDraft, SkillFile, build_draft
 
 FILE_NAME = "skill_installs.json"
 
@@ -37,7 +38,7 @@ def add_request(session_dir: Path, draft: SkillDraft) -> dict[str, Any]:
         "name": draft.name,
         "description": draft.description,
         "body": draft.body,
-        "files": [{"path": f.rel_path.as_posix(), "content": f.content} for f in draft.files],
+        "files": [_stored(f) for f in draft.files],
         "requested_at": utc_now().isoformat(),
         "status": "pending",
     }
@@ -78,15 +79,28 @@ def mark_decided(session_dir: Path, request_id: str, decision: Decision) -> None
 
 def draft_of(request: dict[str, Any]) -> SkillDraft:
     """The skill a request installs. It was validated when it was filed."""
+    files = [{"path": f["path"], "content": base64.b64decode(f["content_base64"])} if "content_base64" in f else f for f in request["files"]]
     draft, err = build_draft(
         skill_name=request["name"],
         skill_description=request["description"],
         skill_body=request["body"],
-        skill_files=request["files"],
+        skill_files=files,
     )
     if draft is None:
         raise ValueError(f"skill install request {request['id']} is no longer a valid skill: {err}")
     return draft
+
+
+def shown_files(request: dict[str, Any]) -> list[dict[str, Any]]:
+    """A request's files as the consent dialog shows them: text with its content, a binary file by its size."""
+    return [{"path": f["path"], "bytes": len(base64.b64decode(f["content_base64"]))} if "content_base64" in f else f for f in request["files"]]
+
+
+def _stored(f: SkillFile) -> dict[str, str]:
+    """A file as the request keeps it in JSON: text as it is, a binary file in base64."""
+    if isinstance(f.content, bytes):
+        return {"path": f.rel_path.as_posix(), "content_base64": base64.b64encode(f.content).decode("ascii")}
+    return {"path": f.rel_path.as_posix(), "content": f.content}
 
 
 def _load(session_dir: Path) -> list[dict[str, Any]]:

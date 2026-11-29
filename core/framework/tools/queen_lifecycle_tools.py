@@ -2133,7 +2133,7 @@ def register_queen_lifecycle_tools(
 
         from framework.config import COLONIES_DIR
         from framework.skills.parser import parse_skill_md
-        from framework.skills.skill_writer import build_draft, write_skill
+        from framework.skills.skill_writer import build_draft, file_content, write_skill
 
         # ---- Mode selection: source_path vs. inline -----------------
         # In copy mode we read the SKILL.md + auxiliary files off disk
@@ -2186,7 +2186,6 @@ def register_queen_lifecycle_tools(
             # anything outside the source dir. Hidden files (e.g. .DS_Store)
             # are skipped to avoid copying OS cruft.
             sourced_files: list[dict] = []
-            binary_files: list[str] = []
             try:
                 src_resolved = src.resolve()
                 skill_md_resolved = skill_md.resolve()
@@ -2204,27 +2203,12 @@ def register_queen_lifecycle_tools(
                     if any(part.startswith(".") for part in _Path(rel).parts):
                         continue
                     try:
-                        content = f.read_text(encoding="utf-8")
-                    except UnicodeDecodeError:
-                        binary_files.append(rel)
-                        continue
+                        content = file_content(f.read_bytes())
                     except OSError as e:
                         return json.dumps({"error": f"failed to read '{rel}' under source_path: {e}"})
                     sourced_files.append({"path": rel, "content": content})
             except OSError as e:
                 return json.dumps({"error": f"failed to walk source_path: {e}"})
-
-            if binary_files:
-                return json.dumps(
-                    {
-                        "error": (
-                            "write_skill: source skill contains non-UTF8 "
-                            "files which the skill writer can't carry: "
-                            f"{binary_files}. Remove or replace them in the "
-                            "source, or copy by hand."
-                        )
-                    }
-                )
 
             skill_name = resolved_name
             skill_description = resolved_description
@@ -2519,8 +2503,8 @@ def register_queen_lifecycle_tools(
                         "Absolute or '~'-prefixed path to an existing "
                         "skill's root directory (the one that contains "
                         "SKILL.md). When set, the tool copies the entire "
-                        "skill folder — SKILL.md + every other UTF-8 "
-                        "file — into the chosen scope. Use this to install "
+                        "skill folder — SKILL.md + every other file, "
+                        "images included — into the chosen scope. Use this to install "
                         "a skill you downloaded (e.g. git clone it into "
                         "your workspace first), or to lift a framework "
                         "default, shared or another colony's skill into "

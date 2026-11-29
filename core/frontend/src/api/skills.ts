@@ -93,7 +93,8 @@ export interface SkillInstallRequest {
   name: string;
   description: string;
   body: string;
-  files: Array<{ path: string; content: string }>;
+  /** Text files carry their content; a binary file (an image, say) only its size. */
+  files: Array<{ path: string; content: string } | { path: string; bytes: number }>;
   requested_at: string;
   /** The shared library already has a skill of this name, which approving replaces. */
   replaces: boolean;

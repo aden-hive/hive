@@ -57,6 +57,7 @@ from framework.skills.overrides import (
 from framework.skills.parser import ParsedSkill
 from framework.skills.skill_writer import (
     build_draft,
+    file_content,
     remove_skill as authoring_remove_skill,
     validate_skill_name,
     write_skill,
@@ -1021,12 +1022,11 @@ def _extract_from_zip(
         rel = entry_name[len(root_prefix) :]
         if not rel or rel == "SKILL.md":
             continue
-        content_bytes = z.read(entry_name)
-        try:
-            content = content_bytes.decode("utf-8")
-        except UnicodeDecodeError:
-            return "", "", "", [], f"binary file '{rel}' not supported yet"
-        files.append({"path": rel, "content": content})
+        # Archive cruft, like the __MACOSX/._name copies macOS zips carry (copying a skill folder
+        # with write_skill skips hidden files the same way).
+        if any(part.startswith(".") or part == "__MACOSX" for part in rel.split("/")):
+            continue
+        files.append({"path": rel, "content": file_content(z.read(entry_name))})
     return name, desc, body, files, None
 
 
@@ -1093,8 +1093,9 @@ async def _tell_queen(session: Any, message: str) -> bool:
 async def handle_list_skill_installs(request: web.Request) -> web.Response:
     """GET /api/sessions/{session_id}/skill-installs -- the queen's requests waiting for the user.
 
-    Each carries the skill as it would be installed (``body`` and ``files`` with their content),
-    and ``replaces``: whether the shared library already has a skill of that name.
+    Each carries the skill as it would be installed (``body``, and ``files`` with their content, or
+    only their size in ``bytes`` for a binary file), and ``replaces``: whether the shared library
+    already has a skill of that name.
     """
     from framework.config import HIVE_HOME
     from framework.skills import install_requests
@@ -1103,8 +1104,11 @@ async def handle_list_skill_installs(request: web.Request) -> web.Response:
     if session_dir is None:
         return web.json_response({"error": "session not found"}, status=404)
     library = HIVE_HOME / "skills"
-    fields = ("id", "name", "description", "body", "files", "requested_at")
-    pending = [{**{k: r.get(k) for k in fields}, "replaces": (library / r["name"]).exists()} for r in install_requests.pending_requests(session_dir)]
+    fields = ("id", "name", "description", "body", "requested_at")
+    pending = [
+        {**{k: r.get(k) for k in fields}, "files": install_requests.shown_files(r), "replaces": (library / r["name"]).exists()}
+        for r in install_requests.pending_requests(session_dir)
+    ]
     return web.json_response({"requests": pending})
 
 
