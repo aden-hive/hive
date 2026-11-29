@@ -2,6 +2,10 @@
 
 > Full, detailed release notes live in [`docs/releases/`](docs/releases/). The entries below summarize the architecturally significant releases; older entries follow.
 
+## v1.0.16 — Pictures in Skills
+
+**Fixed:** a skill can carry images and other binary files, uploaded as a zip or copied with `write_skill(source_path=...)`, and a queen's request to share one lists them by size; a zip made on a Mac no longer brings its `__MACOSX` and `.DS_Store` files along; a copied text file keeps its line endings on Windows. See [docs/releases/v1.0.16.md](docs/releases/v1.0.16.md).
+
 ## v1.0.15 — Notes in Time
 
 **New:** a queen's memory notes reach her before she answers: by default she sees every note's name and description and opens the ones she needs (`memory_recall.mode` `"index"`), or a model's pick is waited for (`"wait"`); on 108 LongMemEval questions both answered 101 correctly, against 96 for the old background pick and 94 without notes. Settings → Memory chooses this and the model that writes notes, and running sessions follow at once. Every change to a memory note is kept in its folder's `log.jsonl`, the Memory page shows a note's history and restores any version or deleted note, and a note you write is yours: reflection won't change or delete it. A note's age counts from the last conversation that confirmed it. **Changed:** reflection and the timeline run on the worker model by default (`memory_reflection.model` `"worker"`); recall reads a per-queen index in about 30 ms instead of searching every turn; Hive waits on a long tool job for her, up to 10 minutes, instead of spending a model turn every 45 seconds; models other than Anthropic's are asked for parallel tool calls so task updates ride along with real work; saved model setups sit on the Models page. **Fixed:** a message sent while her tools run joins the conversation before her next response; a chat app gets text written before a tool call as the tool starts. See [docs/releases/v1.0.15.md](docs/releases/v1.0.15.md).
