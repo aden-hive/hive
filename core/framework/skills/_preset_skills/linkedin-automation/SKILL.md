@@ -394,4 +394,3 @@ Empty → not yet enqueued, safe to add. Otherwise honor the existing row's stat
 ## See also
 
 - `browser-automation` skill — general CDP/coord/screenshot rules, the click-then-type pattern, shadow-DOM strategy
-- `x-automation` skill — X/Twitter equivalent

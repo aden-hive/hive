@@ -119,7 +119,6 @@ All return real URLs and titles. On a fast page `navigate --wait-until load` ret
 | ------------------------ | ------------------ |
 | wikipedia.org            | 200–500 ms         |
 | reddit.com               | 1.5–2 s            |
-| x.com/twitter            | 1.2–1.6 s          |
 | linkedin.com (logged in) | 4–5 s              |
 
 
@@ -193,7 +192,6 @@ Always include an equivalent cleanup block in any script that types into a compo
 
 | Site                                                 | Editor                                                 | Workaround                                                                                                                                                                                                                             |
 | ---------------------------------------------------- | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **X / Twitter** compose                              | Draft.js                                               | Click `[data-testid='tweetTextarea_0']` first, then a `type` action (default `--use-insert-text` handles Draft.js cleanly). First 1-2 chars may be eaten on the per-char fallback — accept truncation or prepend a throwaway char. Verify `[data-testid='tweetButton']` has `disabled: false` before clicking. |
 | **LinkedIn** (messaging, feed compose, invites)      | Lexical / contenteditable (in `#interop-outlet`)       | Use the LinkedIn SDK — composer flows live in `hive.linkedin-core` (primitives) and `hive.linkedin-messaging` (send/reply). If debugging primitives: `hive-browser page shadow-query` for the rect, click by `--coordinate` to focus, then `type` with no `--selector` (a `--selector`-based `type` can't reach shadow). |
 | **Reddit** comment/post box                          | ProseMirror                                            | Click the textarea, wait 0.5s for the toolbar to mount, then type. Submit is `button[slot="submit-button"]` inside a shreddit-composer.                                                                                                |
 | **Gmail** compose                                    | Lexical                                                | Click the body first. Gmail has a visible `div[contenteditable=true][aria-label*='Message Body']` after opening a compose window.                                                                                                      |
@@ -309,22 +307,6 @@ Reddit's search input lives **two shadow levels deep** inside `reddit-search-lar
 3. `hive-browser interact --action type --text "query" --json` with no `--selector` → dispatches to focused element via `Input.insertText`
 4. Verify by reading `.value` via `hive-browser evaluate` walking the shadow path
 
-### X / Twitter
-
-| Target                     | Selector                                      |
-| -------------------------- | --------------------------------------------- |
-| Main search input          | `input[data-testid='SearchBox_Search_Input']` |
-| Home nav link              | `a[data-testid='AppTabBar_Home_Link']`        |
-| Post text area (compose)   | `[data-testid='tweetTextarea_0']`             |
-| Reply buttons on feed      | `[data-testid='reply']`                       |
-| Post / Tweet submit button | `[data-testid='tweetButton']`                 |
-| Caret (⋯) menu on a post   | `[data-testid='caret']`                       |
-| Confirmation sheet button  | `[data-testid='confirmationSheetConfirm']`    |
-
-**X uses Draft.js for the compose text editor**, which does NOT accept synthetic input reliably from the per-keystroke path. Working workaround: `hive-browser interact --action type --selector '[data-testid="tweetTextarea_0"]' --text "..." --json` — the default (`--use-insert-text`) commits via CDP `Input.insertText`, which Draft.js accepts cleanly. If you ever fall back to `--no-use-insert-text`, the first 1–2 characters may get eaten — accept truncation or prepend a throwaway character. After typing, check `[data-testid="tweetButton"]` has `disabled: false` before clicking submit.
-
-After submitting, press Escape to close the composer.
-
 ## File uploads — use `hive-browser upload`, never click the upload button
 
 **Clicking an `<input type="file">` or the button that triggers one (X's photo button, LinkedIn's attach button, Gmail's paperclip) opens Chrome's native OS file picker. That dialog is rendered by the operating system, NOT the page, so CDP cannot see it, cannot interact with it, and the automation wedges.** This is the single most common way to lock up a browser session on any "compose with media" flow.
@@ -363,7 +345,7 @@ JS
 
 Then pass the most specific selector that uniquely identifies the right input (e.g. `input[type='file'][accept*='image']` for a photo-only upload). `hive-browser upload` doesn't care if the input is hidden or offscreen — `DOM.setFileInputFiles` works on any valid file input node, visible or not.
 
-**X / LinkedIn / Twitter pattern.** On X (`x.com/compose/post`), the photo upload input is `input[data-testid='fileInput']` — hidden, reachable via `hive-browser upload`. On LinkedIn feed compose, look for `input[type='file'][accept*='image']` inside the post-creation modal after clicking "Add media" (clicking the Add-media button reveals the input but does NOT open the dialog; only clicking the SECOND layer — the "From computer" entry — would trigger the picker. Stop at the first layer, find the input, run `hive-browser upload`).
+**LinkedIn pattern.** On LinkedIn feed compose, look for `input[type='file'][accept*='image']` inside the post-creation modal after clicking "Add media" (clicking the Add-media button reveals the input but does NOT open the dialog; only clicking the SECOND layer — the "From computer" entry — would trigger the picker. Stop at the first layer, find the input, run `hive-browser upload`).
 
 **Verification after upload.** `DOM.setFileInputFiles` dispatches a `change` event on the input but NOT the `click` / `focus` events that some sites gate their UI on. Always verify the upload actually took effect by screenshotting the composer (the uploaded image should appear as a preview) or by checking for a "preview" / "remove" element that only exists post-upload. If verification fails, the site may be reading the file via some other bridge — fall back to reading the file bytes and pasting them via the clipboard (`navigator.clipboard.write` with a `ClipboardItem`) through `hive-browser evaluate`.
 
@@ -436,21 +418,6 @@ In all of these cases the script is SHORT (< 10 lines) and the result is CONSUME
 ## Verified workflows
 
 These sequences have been empirically verified against real production sites on 2026-04-11.
-
-### Search on X and read the live dropdown
-
-```
-hive-browser navigate "https://x.com/explore" --wait-until load --json
-# Wait for SPA hydration
-sleep 3
-hive-browser interact --action wait --wait-for-selector "input[data-testid='SearchBox_Search_Input']" --timeout-ms 5000 --json
-hive-browser page shadow-query "input[data-testid='SearchBox_Search_Input']" --json   # → rect
-hive-browser interact --action left_click --coordinate rect.cx,rect.cy --json
-hive-browser interact --action type --selector "input[data-testid='SearchBox_Search_Input']" --text "openai" --clear-first --json
-# Screenshot now shows live search suggestions
-hive-browser screenshot --json
-hive-browser interact --action key --selector "input[data-testid='SearchBox_Search_Input']" --text "Escape" --json
-```
 
 ### Search Reddit (shadow DOM)
 
