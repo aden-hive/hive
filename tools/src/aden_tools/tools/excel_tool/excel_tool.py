@@ -1,6 +1,7 @@
 """Excel Tool - Read and manipulate Excel files (.xlsx, .xlsm)."""
 
 import os
+import re
 from datetime import datetime
 from typing import Any
 
@@ -486,8 +487,10 @@ def register_tools(mcp: FastMCP) -> None:
                 "EXEC",
                 "EXECUTE",
             ]
+            # Match whole words only, so column names such as created_at or
+            # updated_at aren't mistaken for CREATE or UPDATE.
             for keyword in disallowed:
-                if keyword in query_upper:
+                if re.search(rf"\b{keyword}\b", query_upper):
                     return {"error": f"'{keyword}' is not allowed in queries"}
 
             # Load workbook
