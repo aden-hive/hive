@@ -255,3 +255,7 @@ def test_status_and_list_tools_find_runs_outside_recent_window(tmp_path, monkeyp
 
     missing = json.loads(asyncio.run(reg.executors["get_playbook_status"]({"run_id": "pb_nope"})))
     assert missing["status"] == "not_found"
+
+    # An empty run_id is an exact lookup that matches nothing, not "newest run".
+    empty = json.loads(asyncio.run(reg.executors["get_playbook_status"]({"run_id": ""})))
+    assert empty["status"] == "not_found"

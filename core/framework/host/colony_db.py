@@ -101,7 +101,9 @@ def list_playbook_runs(db_path: Path, *, limit: int = 50, run_id: str | None = N
     p = Path(db_path)
     if not p.exists():
         return []
-    where, params = ("WHERE run_id = ? ", (run_id,)) if run_id else ("", ())
+    # `is not None`, not truthiness: an empty string is an exact (non-matching) id,
+    # not "no filter" -- otherwise get_playbook_status("") would return the newest run.
+    where, params = ("WHERE run_id = ? ", (run_id,)) if run_id is not None else ("", ())
     con = _connect(p)
     try:
         cur = con.execute(

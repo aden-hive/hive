@@ -73,3 +73,4 @@ def test_run_id_lookup_finds_runs_older_than_limit(tmp_path: Path):
     runs = list_playbook_runs(db, limit=20, run_id="pb_0")
     assert [r["run_id"] for r in runs] == ["pb_0"]
     assert list_playbook_runs(db, run_id="pb_missing") == []
+    assert list_playbook_runs(db, run_id="") == []  # empty id is exact, not "no filter"
