@@ -30,6 +30,21 @@ hive mcp list         # see what's installed
 
 Servers you add are started for queens and workers automatically, and their tools join the same allowlists as the built-in ones. An agent package can also list servers in its own `mcp_servers.json`.
 
+### Example: Floo (remote)
+
+Floo is a platform that runs agents' web apps in production: hosting, Postgres, sign-in for people and agents, scheduled jobs, file storage, secrets and logs. Its MCP server is remote (Streamable HTTP) and live at `https://api.getfloo.com/mcp`, with 40 tools including `list_orgs`, `list_apps`, `create_app`, `plan_deploy`, `list_deploys`, `get_logs` and `set_env_var`, plus sandbox tools. See the Floo MCP guide at https://getfloo.com/docs/guides/mcp .
+
+Register it the same way as any other running HTTP server, then set the authorization header as a header override (the `hive mcp add` command has no header flag; headers are set with `hive mcp config`, as in `core/framework/loader/mcp_registry_cli.py`):
+
+```bash
+hive mcp add --name floo --transport http --url https://api.getfloo.com/mcp \
+  --description "Floo - build and run production web apps with your agent: hosting, Postgres, auth, scheduled jobs and storage, managed through MCP."
+hive mcp config floo --set-header "Authorization=Bearer $FLOO_KEY"
+hive mcp health floo
+```
+
+`FLOO_KEY` is your Floo API key. The Floo server also supports OAuth sign-in; in Hive, the Bearer header above is the supported path. Once registered, queens and workers get Floo's tools in the same allowlists as any other external server, so an agent can create an app, plan a deploy, set environment variables and read its logs without leaving Hive.
+
 ## The `aden_tools` integration catalog
 
 `tools/src/aden_tools/tools/` still holds the full integration catalog (GitHub, Gmail, HubSpot, Notion, Slack, security scanners and more), but Hive no longer loads it: only the `hive_tools` subset above ships in-process. To use the full catalog, run it as an external server:
