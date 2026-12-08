@@ -58,3 +58,18 @@ def test_upsert_replaces_same_run_id(tmp_path: Path):
 
 def test_list_empty_when_no_db(tmp_path: Path):
     assert list_playbook_runs(tmp_path / "nope.db") == []
+
+
+def test_run_id_lookup_finds_runs_older_than_limit(tmp_path: Path):
+    """An exact run_id lookup must not depend on the run's position in history:
+    the limit bounds general listing, not identifier lookups (#7560)."""
+    db = tmp_path / "colony.db"
+    for i in range(25):
+        record_playbook_run(db, run_id=f"pb_{i}", name="enrich", status="done")
+
+    # pb_0 is the oldest run, outside the 20 most recent.
+    assert "pb_0" not in {r["run_id"] for r in list_playbook_runs(db, limit=20)}
+
+    runs = list_playbook_runs(db, limit=20, run_id="pb_0")
+    assert [r["run_id"] for r in runs] == ["pb_0"]
+    assert list_playbook_runs(db, run_id="pb_missing") == []

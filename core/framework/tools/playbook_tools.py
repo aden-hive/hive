@@ -660,8 +660,7 @@ def register_playbook_tools(registry: Any, session: Any = None) -> int:
 
         db_path, derr = _resolve_log_db(session)
         if derr is None:
-            rows = await asyncio.to_thread(list_playbook_runs, db_path, limit=200)
-            match = [r for r in rows if r.get("run_id") == run_id]
+            match = await asyncio.to_thread(list_playbook_runs, db_path, limit=1, run_id=run_id)
             if match:
                 return json.dumps({"status": "finished", **match[0]})
         return json.dumps({"status": "not_found", "run_id": run_id})
@@ -730,9 +729,8 @@ def register_playbook_tools(registry: Any, session: Any = None) -> int:
         db_path, err = _resolve_log_db(session)
         if err is not None:
             return json.dumps({"error": err})
-        runs = await asyncio.to_thread(list_playbook_runs, db_path, limit=max(1, int(limit)))
-        if run_id:
-            runs = [r for r in runs if r.get("run_id") == run_id]
+        # run_id is an exact lookup: filter in SQL so the limit can't hide old runs.
+        runs = await asyncio.to_thread(list_playbook_runs, db_path, limit=max(1, int(limit)), run_id=run_id or None)
         return json.dumps({"runs": runs})
 
     _list_tool = Tool(

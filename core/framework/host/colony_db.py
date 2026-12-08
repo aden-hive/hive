@@ -92,18 +92,23 @@ def record_playbook_run(
         con.close()
 
 
-def list_playbook_runs(db_path: Path, *, limit: int = 50) -> list[dict[str, Any]]:
-    """Most-recent-first run records, for review / a future viewer tool."""
+def list_playbook_runs(db_path: Path, *, limit: int = 50, run_id: str | None = None) -> list[dict[str, Any]]:
+    """Most-recent-first run records, for review / a future viewer tool.
+
+    With ``run_id`` the lookup is an exact match in SQL, so an old run is found
+    no matter how many newer runs exist (``limit`` only bounds general listing).
+    """
     p = Path(db_path)
     if not p.exists():
         return []
+    where, params = ("WHERE run_id = ? ", (run_id,)) if run_id else ("", ())
     con = _connect(p)
     try:
         cur = con.execute(
             "SELECT run_id, name, status, dispatched, dead_lettered, error, "
-            "result_json, logs_json, created_at FROM playbook_runs "
+            f"result_json, logs_json, created_at FROM playbook_runs {where}"
             "ORDER BY created_at DESC LIMIT ?",
-            (int(limit),),
+            (*params, int(limit)),
         )
         cols = [c[0] for c in cur.description]
         return [dict(zip(cols, row, strict=False)) for row in cur.fetchall()]
