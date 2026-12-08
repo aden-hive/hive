@@ -226,6 +226,45 @@ def _resolve_concurrency(meta: dict[str, Any]) -> tuple[int, str | None]:
     return n, None
 
 
+# Live cap raises per colony config. Overlapping playbooks share one colony
+# ``max_concurrent_workers``; if each run saved and restored the value on its
+# own, runs finishing out of order would leave the cap too low (or keep another
+# run's raise forever). Instead the first run records the BASE cap, every live
+# run registers its concurrency, and the cap is always max(base, live runs),
+# returning to base when the last run ends (#7557). asyncio is single-threaded
+# and these helpers never await, so no lock is needed.
+_CAP_LEASES: dict[int, dict[str, Any]] = {}
+
+
+def _apply_cap(entry: dict[str, Any]) -> None:
+    entry["config"].max_concurrent_workers = max([entry["base"], *entry["leases"].values()])
+
+
+def _raise_colony_cap(config: Any, run_id: str, concurrency: int) -> None:
+    """Register ``run_id``'s concurrency and raise the colony cap to cover it
+    (never below the base cap)."""
+    if config is None or getattr(config, "max_concurrent_workers", None) is None:
+        return
+    entry = _CAP_LEASES.get(id(config))
+    if entry is None or entry["config"] is not config:
+        entry = {"config": config, "base": config.max_concurrent_workers, "leases": {}}
+        _CAP_LEASES[id(config)] = entry
+    entry["leases"][run_id] = concurrency
+    _apply_cap(entry)
+
+
+def _release_colony_cap(config: Any, run_id: str) -> None:
+    """Drop ``run_id``'s lease; the cap shrinks to what the remaining runs need,
+    or back to the base cap when none are left."""
+    entry = _CAP_LEASES.get(id(config)) if config is not None else None
+    if entry is None or entry["config"] is not config or run_id not in entry["leases"]:
+        return
+    del entry["leases"][run_id]
+    _apply_cap(entry)
+    if not entry["leases"]:
+        del _CAP_LEASES[id(config)]
+
+
 def _extract_rows_result(res: dict[str, Any]) -> dict[str, Any] | None:
     """Pull the rows-bearing result out of an execute_sql return.
 
@@ -298,11 +337,10 @@ def register_playbook_tools(registry: Any, session: Any = None) -> int:
         tools_override = _worker_tools(colony)
 
         # Concurrency is declared by the queen in meta (resolved after load). The
-        # colony's current global cap is only a FLOOR we never drop below — we
-        # raise it for the run so the scheduler actually admits the declared
-        # number, then restore it when the run finishes.
+        # colony's base cap is only a FLOOR we never drop below — we raise it for
+        # the run so the scheduler actually admits the declared number, then
+        # release it when the run finishes (see _raise_colony_cap).
         colony_config = getattr(colony, "_config", None)
-        original_colony_cap = getattr(colony_config, "max_concurrent_workers", None)
 
         # ---- build the injected closures ----------------------------------
         batch_id = "pb_" + uuid.uuid4().hex[:12]
@@ -424,14 +462,13 @@ def register_playbook_tools(registry: Any, session: Any = None) -> int:
 
         # Honor it: raise the colony's effective cap so the scheduler admits this
         # many at once (never LOWER — that would starve other colony work). The
-        # per-run chunk semaphore (= concurrency) is the actual limiter; restored
-        # when the run finishes (fast path + background).
+        # per-run chunk semaphore (= concurrency) is the actual limiter; released
+        # when the run finishes (fast path + background). Leases are shared with
+        # any other playbook running on this colony.
         def _restore_cap() -> None:
-            if colony_config is not None and original_colony_cap is not None:
-                colony_config.max_concurrent_workers = original_colony_cap
+            _release_colony_cap(colony_config, run_id)
 
-        if colony_config is not None and original_colony_cap is not None:
-            colony_config.max_concurrent_workers = max(original_colony_cap, concurrency)
+        _raise_colony_cap(colony_config, run_id, concurrency)
 
         # ---- run, with a fast-result grace window -------------------------
         # Faithfulness: most playbook failures (a NameError in run(), a bad

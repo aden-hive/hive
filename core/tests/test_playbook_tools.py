@@ -221,3 +221,46 @@ def test_stop_playbooks_for_colony_cancels_only_its_runs():
     assert cancelled == ["run_a"]  # only colony_a's run
     assert a_cancelled is True  # its convergence loop was cancelled
     assert b_cancelled is False  # colony_b's run untouched until we tore it down
+
+
+def test_overlapping_playbooks_share_the_colony_cap():
+    """Overlapping runs must not save/restore the shared cap independently (#7557).
+    Sequence from the issue: base 4, A=8 starts, B=16 starts, A finishes first."""
+    from types import SimpleNamespace
+
+    from framework.tools.playbook_tools import _CAP_LEASES, _raise_colony_cap, _release_colony_cap
+
+    config = SimpleNamespace(max_concurrent_workers=4)
+
+    _raise_colony_cap(config, "pb_a", 8)
+    assert config.max_concurrent_workers == 8
+    _raise_colony_cap(config, "pb_b", 16)
+    assert config.max_concurrent_workers == 16
+
+    _release_colony_cap(config, "pb_a")  # A ends while B still runs
+    assert config.max_concurrent_workers == 16  # B keeps its admission
+    _release_colony_cap(config, "pb_b")
+    assert config.max_concurrent_workers == 4  # back to the base, not A's 8
+    assert id(config) not in _CAP_LEASES
+
+    # Reverse finish order, and a run below the base never lowers it.
+    _raise_colony_cap(config, "pb_c", 2)
+    assert config.max_concurrent_workers == 4
+    _raise_colony_cap(config, "pb_d", 12)
+    _release_colony_cap(config, "pb_d")
+    assert config.max_concurrent_workers == 4
+    _release_colony_cap(config, "pb_c")
+    _release_colony_cap(config, "pb_c")  # double release is a no-op
+    assert config.max_concurrent_workers == 4 and id(config) not in _CAP_LEASES
+
+
+def test_cap_helpers_ignore_missing_config():
+    from types import SimpleNamespace
+
+    from framework.tools.playbook_tools import _raise_colony_cap, _release_colony_cap
+
+    _raise_colony_cap(None, "pb_x", 8)
+    _release_colony_cap(None, "pb_x")
+    no_cap = SimpleNamespace()
+    _raise_colony_cap(no_cap, "pb_x", 8)
+    assert not hasattr(no_cap, "max_concurrent_workers")
