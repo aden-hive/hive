@@ -112,6 +112,26 @@ def test_resolve_script_three_sources(tmp_path):
     assert err and "no saved playbook named 'nope'" in err and "enrich-leads" in err
 
 
+def test_resolve_script_rejects_invalid_utf8(tmp_path):
+    """A playbook with invalid UTF-8 bytes returns a structured error instead of
+    letting UnicodeDecodeError escape (it is not an OSError)."""
+    from framework.tools.playbook_tools import _resolve_script
+
+    pdir = tmp_path / "playbooks"
+    pdir.mkdir()
+
+    bad_path = tmp_path / "invalid.play.py"
+    bad_path.write_bytes(b"\xff")
+    script, src, err = _resolve_script(None, str(bad_path), None, pdir)
+    assert script == "" and src is None
+    assert err and "not valid UTF-8" in err and "invalid.play.py" in err
+
+    (pdir / "corrupt.play.py").write_bytes(b"meta = {}\n\xff\xfe")
+    script, src, err = _resolve_script(None, None, "corrupt", pdir)
+    assert script == "" and src is None
+    assert err and "not valid UTF-8" in err and "corrupt" in err
+
+
 def test_resolve_concurrency_queen_declared():
     """The queen programs concurrency in meta; we honor it, rejecting only when
     it exceeds the hard ceiling."""

@@ -788,6 +788,8 @@ def _resolve_script(
             return "", None, f"playbook_path '{playbook_path}' does not exist or is not a file."
         try:
             return p.read_text(encoding="utf-8"), str(p), None
+        except UnicodeDecodeError as exc:
+            return "", None, f"playbook_path '{playbook_path}' is not valid UTF-8: {exc}"
         except OSError as exc:
             return "", None, f"failed to read playbook_path: {exc}"
 
@@ -798,6 +800,8 @@ def _resolve_script(
             return "", None, (f"no saved playbook named '{playbook_name}'. Saved playbooks in this colony: {saved or '(none yet)'}.")
         try:
             return p.read_text(encoding="utf-8"), str(p), None
+        except UnicodeDecodeError as exc:
+            return "", None, f"saved playbook '{playbook_name}' ({p}) is not valid UTF-8: {exc}"
         except OSError as exc:
             return "", None, f"failed to read saved playbook: {exc}"
 
