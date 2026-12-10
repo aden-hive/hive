@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from framework.llm.provider import Tool, ToolResult, ToolUse
+from framework.loader.mcp_errors import MCPSignInRequiredError
 
 logger = logging.getLogger(__name__)
 
@@ -206,6 +207,9 @@ class ToolRegistry:
         self._mcp_cred_snapshot: set[str] = set()  # Credential filenames at MCP load time
         self._mcp_aden_key_snapshot: str | None = None  # ADEN_API_KEY value at MCP load time
         self._mcp_server_tools: dict[str, set[str]] = {}  # server name -> tool names
+        # Why each server's last register_mcp_server failed (it returns 0 and
+        # logs); lets _register_with_retry skip retrying one that needs sign-in.
+        self._mcp_load_errors: dict[str, Exception] = {}
         # Full MCP tool catalog (pre-credential-admission) used by the
         # Tool Library so users can pre-enable credentialed tools whose
         # provider hasn't been authorized yet. Filters out the verified-
@@ -736,6 +740,7 @@ class ToolRegistry:
         last_error: str | None = None
 
         for attempt in range(2):
+            self._mcp_load_errors.pop(name, None)
             try:
                 count = self.register_mcp_server(
                     server_config,
@@ -752,6 +757,11 @@ class ToolRegistry:
                 last_error = "registered 0 tools"
             except Exception as exc:
                 last_error = str(exc)
+
+            if isinstance(self._mcp_load_errors.get(name), MCPSignInRequiredError):
+                # Waiting won't sign anyone in: skip it until the user does.
+                logger.warning("MCP server '%s' needs sign-in; its tools are left out until you sign in", name)
+                return False, 0, "sign-in required"
 
             if attempt == 0:
                 logger.warning(
@@ -1079,6 +1089,7 @@ class ToolRegistry:
             return count
 
         except Exception as e:
+            self._mcp_load_errors[server_config.get("name", "unknown")] = e
             logger.error(
                 "MCP Registry Load",
                 extra={

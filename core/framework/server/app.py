@@ -258,7 +258,10 @@ _EXPECTED_DESKTOP_TOKEN: str | None = os.environ.get("HIVE_DESKTOP_TOKEN") or No
 async def desktop_auth_middleware(request: web.Request, handler):
     # A Claude Code queen's runs carry a token of their own conversation instead
     # (framework.server.queen_mail), so the desktop's secret never has to be written down for them.
-    if _EXPECTED_DESKTOP_TOKEN is None or request.path.startswith("/api/queen-mail/"):
+    # An MCP server's OAuth provider redirects the user's browser to the
+    # callback, which can't carry the header; it only completes a pending
+    # sign-in whose random state matches (framework.server.routes_mcp).
+    if _EXPECTED_DESKTOP_TOKEN is None or request.path.startswith("/api/queen-mail/") or request.path == "/api/mcp/oauth/callback":
         return await handler(request)
     provided = request.headers.get("X-Hive-Token", "")
     if not hmac.compare_digest(provided, _EXPECTED_DESKTOP_TOKEN):

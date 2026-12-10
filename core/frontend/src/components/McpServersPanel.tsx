@@ -20,6 +20,7 @@ import {
   type McpTransport,
   type AddMcpServerBody,
 } from "@/api/mcp";
+import McpSignIn from "./McpSignIn";
 
 type TransportKey = McpTransport;
 
@@ -30,6 +31,16 @@ function healthBadge(server: McpServer) {
     return (
       <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
         <CircleDashed className="w-3 h-3" /> Disabled
+      </span>
+    );
+  }
+  if (server.oauth === "sign_in_required") {
+    return (
+      <span
+        className="flex items-center gap-1 text-[11px] text-amber-500"
+        title={server.last_error || "Sign in required"}
+      >
+        <CircleAlert className="w-3 h-3" /> Sign in required
       </span>
     );
   }
@@ -295,6 +306,7 @@ export default function McpServersPanel({ addOpen, setAddOpen }: { addOpen?: boo
                   onRemove={() => handleRemove(s)}
                   onHealth={() => handleHealth(s)}
                   onMode={() => handleMode(s)}
+                  onRefresh={refresh}
                   isLocal
                 />
               ))}
@@ -315,6 +327,7 @@ export default function McpServersPanel({ addOpen, setAddOpen }: { addOpen?: boo
                   onRemove={() => handleRemove(s)}
                   onHealth={() => handleHealth(s)}
                   onMode={() => handleMode(s)}
+                  onRefresh={refresh}
                 />
               ))
             )}
@@ -437,7 +450,10 @@ export default function McpServersPanel({ addOpen, setAddOpen }: { addOpen?: boo
                     className={inputCls}
                   />
                 </FieldRow>
-                <FieldRow label="Headers (KEY=VALUE, one per line)">
+                <FieldRow
+                  label="Headers (KEY=VALUE, one per line)"
+                  hint="Leave out Authorization for a server that signs in with OAuth: it gets a Sign in button."
+                >
                   <textarea
                     value={form.headers}
                     onChange={(e) =>
@@ -596,6 +612,7 @@ function ServerRow({
   onRemove,
   onHealth,
   onMode,
+  onRefresh,
   isLocal,
 }: {
   server: McpServer;
@@ -604,6 +621,7 @@ function ServerRow({
   onRemove: () => void;
   onHealth: () => void;
   onMode: () => void;
+  onRefresh: () => void;
   isLocal?: boolean;
 }) {
   // Package-baked servers live in the repo and aren't managed by
@@ -654,6 +672,9 @@ function ServerRow({
       </div>
       {!isBuiltIn && (
         <>
+          {server.oauth && server.enabled && (
+            <McpSignIn server={server} disabled={busy} onChange={onRefresh} />
+          )}
           {server.transport !== "unix" && (
             <button
               onClick={onMode}
