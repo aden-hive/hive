@@ -851,6 +851,7 @@ export default function QueenDM() {
           // Without this, an in-progress steered iteration would re-segment
           // its queen bubble differently live vs restored and duplicate it.
           replayStateRef.current.queenInjections = replayState.queenInjections;
+          replayStateRef.current.queenIterStart = replayState.queenIterStart;
         }
         if (restored.length === 0) {
           tr("SKIP merge — restored is empty", { sid });
