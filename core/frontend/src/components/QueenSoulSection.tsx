@@ -2,12 +2,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertCircle, History, Loader2, Pencil, Sparkles } from "lucide-react";
 import { queensApi, type QueenSoul, type SoulEdit, type SoulItem, type SoulSectionView } from "@/api/queens";
 import { ApiError } from "@/api/client";
+import { Switch } from "./Switch";
 
 /**
  * The queen's soul: the short, first-person self-description she revises once a day from her chats
  * (configuration.json `soul.queens`). Shows it by section with each section's room, the changes her
- * last reflection proposed (to approve one by one, or dismiss), a hand editor, and its history.
- * Styled for her profile page (the `qp-` classes).
+ * last reflection proposed (to approve one by one, or dismiss), a hand editor, and its history, with
+ * a switch that turns it on or off. Styled for her profile page (the `qp-` classes).
  */
 
 type Enabled = Extract<QueenSoul, { enabled: true }>;
@@ -129,6 +130,15 @@ export default function QueenSoulSection({ queenId, onChange }: { queenId: strin
     </p>
   );
 
+  const onOff = (enabled: boolean) => (
+    <Switch
+      checked={enabled}
+      label="Her soul"
+      disabled={busy}
+      onChange={(next) => void act(() => queensApi.setSoulEnabled(queenId, next), next ? "Couldn't turn her soul on" : "Couldn't turn her soul off")}
+    />
+  );
+
   if (soul === null) {
     return (
       <div className="qp-soul">
@@ -138,8 +148,15 @@ export default function QueenSoulSection({ queenId, onChange }: { queenId: strin
   }
   if (!soul.enabled) {
     return (
-      <div className="qp-empty">
-        She has no soul yet. Turn it on in configuration.json under <code>soul.queens.{queenId}</code>.
+      <div className="qp-soul">
+        <div className="qp-card qp-soul-status">
+          <div className="min-w-0">
+            <p className="qp-soul-version">Off</p>
+            <p className="qp-soul-line">Turn it on and she starts writing notes about herself from her chats. Turning it off later keeps what she wrote.</p>
+          </div>
+          {onOff(false)}
+        </div>
+        {errorLine}
       </div>
     );
   }
@@ -190,6 +207,10 @@ export default function QueenSoulSection({ queenId, onChange }: { queenId: strin
                 History
               </button>
             )}
+            <span className="inline-flex items-center gap-2 pl-1" title="Off: she stops reflecting and her soul leaves her prompt; what she wrote is kept">
+              <span className="qp-meta">On</span>
+              {onOff(true)}
+            </span>
           </div>
         )}
       </div>

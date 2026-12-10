@@ -277,6 +277,10 @@ export const queensApi = {
   setSoul: (queenId: string, sections: Record<string, SoulItem[]>) =>
     api.put<QueenSoul>(`/queen/${queenId}/soul`, { sections }),
 
+  /** Turn her soul on or off (configuration.json); off keeps what she wrote. */
+  setSoulEnabled: (queenId: string, enabled: boolean) =>
+    api.put<QueenSoul>(`/queen/${queenId}/soul/settings`, { enabled }),
+
   /** Apply the accepted changes of a proposal (`null`: all of them; `[]`: dismiss it). */
   decideSoulProposal: (queenId: string, proposalId: string, accept: number[] | null) =>
     api.post<QueenSoul>(`/queen/${queenId}/soul/proposals/${proposalId}/decide`, { accept }),

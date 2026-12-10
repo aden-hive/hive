@@ -2,6 +2,7 @@
 
 - ``GET  /api/queen/{queen_id}/soul``: the soul by section, its limits, the waiting proposal, the history.
 - ``PUT  /api/queen/{queen_id}/soul``: replace it by hand, ``{"sections": {key: [{"text", "date"}]}}``.
+- ``PUT  /api/queen/{queen_id}/soul/settings``: ``{"enabled": bool}`` turns her soul on or off in configuration.json.
 - ``POST /api/queen/{queen_id}/soul/proposals/{proposal_id}/decide``: ``{"accept": [indexes] | null}``
   applies those changes (null: all; []: dismisses the proposal).
 - ``POST /api/queen/{queen_id}/soul/rollback``: ``{"version": n}`` makes version n current again.
@@ -125,6 +126,35 @@ async def handle_put_soul(request: web.Request) -> web.Response:
     return web.json_response(_view(queen_id, cfg))
 
 
+async def handle_put_soul_settings(request: web.Request) -> web.Response:
+    """Turn her soul on or off: ``soul.queens.<id>.enabled`` in configuration.json.
+
+    Off keeps the rest of her entry (sections, sources, mode) and her soul files, so on brings both back.
+    """
+    # Imported here, as routes_queens does: routes_config imports a lot, and tests patch get_hive_config.
+    from framework.config import get_hive_config
+    from framework.server.routes_config import _write_config_atomic
+
+    queen_id = request.match_info["queen_id"]
+    try:
+        load_queen_profile(queen_id)
+    except FileNotFoundError:
+        return web.json_response({"error": f"Queen '{queen_id}' not found"}, status=404)
+    body = await _json(request)
+    enabled = body.get("enabled") if body else None
+    if not isinstance(enabled, bool):
+        return web.json_response({"error": "Body must be {'enabled': true | false}"}, status=400)
+
+    config = get_hive_config()
+    soul = config.get("soul") if isinstance(config.get("soul"), dict) else {}
+    queens = soul.get("queens") if isinstance(soul.get("queens"), dict) else {}
+    entry = queens.get(queen_id) if isinstance(queens.get(queen_id), dict) else {}
+    queens[queen_id] = {**entry, "enabled": enabled}
+    config["soul"] = {**soul, "queens": queens}
+    _write_config_atomic(config)
+    return await handle_get_soul(request)
+
+
 async def handle_decide(request: web.Request) -> web.Response:
     queen_id, cfg, error = _queen(request)
     if error is not None:
@@ -207,6 +237,7 @@ async def handle_probe(request: web.Request) -> web.Response:
 def register_routes(app: web.Application) -> None:
     app.router.add_get("/api/queen/{queen_id}/soul", handle_get_soul)
     app.router.add_put("/api/queen/{queen_id}/soul", handle_put_soul)
+    app.router.add_put("/api/queen/{queen_id}/soul/settings", handle_put_soul_settings)
     app.router.add_post("/api/queen/{queen_id}/soul/proposals/{proposal_id}/decide", handle_decide)
     app.router.add_post("/api/queen/{queen_id}/soul/rollback", handle_rollback)
     app.router.add_post("/api/queen/{queen_id}/soul/reflect", handle_reflect)

@@ -188,3 +188,35 @@ async def test_trying_her_out_needs_probe_questions_and_runs_in_the_background(h
     assert started.status == 202
     probed.assert_awaited_once()
     assert missing.status == 404
+
+
+@pytest.fixture
+def config_file(home, tmp_path, monkeypatch):
+    """A real configuration.json the settings route writes to and get_hive_config reads back."""
+    from framework.server import routes_config
+
+    path = tmp_path / "configuration.json"
+    path.write_text(json.dumps({"llm": {"model": "m"}, "soul": {"queens": {QUEEN: {"enabled": True, "sections": SECTIONS}}}}))
+    monkeypatch.setattr(routes_config, "HIVE_CONFIG_FILE", path)
+    monkeypatch.setattr(hive_config, "get_hive_config", lambda: json.loads(path.read_text()))
+    return path
+
+
+@pytest.mark.asyncio
+async def test_turning_a_soul_off_and_on_keeps_her_entry_her_soul_and_the_rest_of_the_configuration(config_file):
+    soul_mod.save(QUEEN, hive_config.get_soul_config(QUEEN), {"now": [soul_mod.Item("one")]}, author="owner", note="v1")
+
+    async with await _client() as client:
+        on = await (await client.put("/api/queen/queen_plain/soul/settings", json={"enabled": True})).json()
+        off = await (await client.put(f"/api/queen/{QUEEN}/soul/settings", json={"enabled": False})).json()
+        written = json.loads(config_file.read_text())
+        back = await (await client.put(f"/api/queen/{QUEEN}/soul/settings", json={"enabled": True})).json()
+        bad = await client.put(f"/api/queen/{QUEEN}/soul/settings", json={"enabled": "yes"})
+        missing = await client.put("/api/queen/queen_nobody/soul/settings", json={"enabled": True})
+
+    assert (on["enabled"], on["mode"], on["version"]) == (True, "review", 0)
+    assert off == {"queen_id": QUEEN, "enabled": False}
+    assert written["soul"]["queens"][QUEEN] == {"enabled": False, "sections": SECTIONS}
+    assert written["llm"] == {"model": "m"}
+    assert back["version"] == 1 and [s["key"] for s in back["sections"]] == ["now", "people"]
+    assert bad.status == 400 and missing.status == 404
