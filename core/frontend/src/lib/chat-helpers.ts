@@ -433,9 +433,12 @@ export interface ReplayState {
    *  mid-iteration, we split that bubble into segments so the steer's reply
    *  lands in a NEW bubble that sorts AFTER the steer instead of folding into
    *  the pre-steer narration. A queen delta's segment = how many injections
-   *  occurred before it (by timestamp) — order-independent, so disk-restore
-   *  and live SSE assign the same bubble id. See `queenSegmentFor`. */
+   *  occurred INSIDE its iteration before it (by timestamp) — see
+   *  `queenSegmentFor` for why the count must be iteration-scoped. */
   queenInjections: Record<string, Map<number, number>>;
+  /** Earliest queen text-delta time per `${executionId}:${iteration}` — the
+   *  lower bound for `queenSegmentFor`'s injection count. */
+  queenIterStart: Record<string, number>;
   /** Queue of `attach_file` chip URLs published per execution_id but not
    * yet attached to a queen bubble. Drained into the FIRST new queen
    * text bubble that appears after each tool_call_completed — we can't
@@ -504,6 +507,7 @@ export function newReplayState(): ReplayState {
     queenIterText: {},
     queenIterTimes: {},
     queenInjections: {},
+    queenIterStart: {},
     queenPendingChips: {},
     queenChipsAppliedByMsgId: {},
     imageGenMeta: {},
@@ -665,19 +669,51 @@ export function recordQueenInjection(state: ReplayState, event: AgentEvent): voi
   (state.queenInjections[exec] ??= new Map<number, number>()).set(cseq, t);
 }
 
+function isQueenTextDelta(event: AgentEvent): boolean {
+  return (
+    event.stream_id === "queen" &&
+    !!event.execution_id &&
+    (event.type === "client_output_delta" || event.type === "llm_text_delta")
+  );
+}
+
+function queenIterKey(event: AgentEvent): string {
+  const iter = (event.data?.iteration as number | undefined) ?? 0;
+  return `${event.execution_id}:${iter}`;
+}
+
+/** Record the earliest text-delta time of this queen delta's iteration.
+ *  Idempotent (min), so a pre-pass and the main walk can both call it. */
+function noteQueenIterStart(state: ReplayState, event: AgentEvent): void {
+  if (!isQueenTextDelta(event)) return;
+  const t = event.timestamp ? new Date(event.timestamp).getTime() : 0;
+  const key = queenIterKey(event);
+  const prev = state.queenIterStart[key];
+  if (prev === undefined || t < prev) state.queenIterStart[key] = t;
+}
+
 /** Segment index for a queen text delta = how many injections (steers)
- *  occurred before it, by timestamp. Pre-steer deltas → segment 0, deltas
- *  after the Nth injection → segment N. Order-independent (compares times),
- *  so disk restore and live SSE produce the same bubble id. */
+ *  landed after its iteration's first text delta and before this delta, by
+ *  timestamp. Pre-steer deltas → segment 0, deltas after the Nth mid-iteration
+ *  steer → segment N. Order-independent (compares times).
+ *
+ *  The count MUST be scoped to the iteration. Counting every injection the
+ *  state has ever seen made the id depend on how much history the replay
+ *  walked: on a revisit the live state (500-event tail + SSE ring buffer) and
+ *  the older-page replay (everything before the tail) disagreed for any reply
+ *  both of them covered, minting two ids — and two identical bubbles — for one
+ *  message. Every user message emits an injection, so this hit almost any
+ *  reply after the first exchange. */
 function queenSegmentFor(
   state: ReplayState,
   executionId: string,
+  iterStart: number,
   deltaTime: number,
 ): number {
   const m = state.queenInjections[executionId];
   if (!m || m.size === 0) return 0;
   let seg = 0;
-  for (const t of m.values()) if (t < deltaTime) seg += 1;
+  for (const t of m.values()) if (t > iterStart && t < deltaTime) seg += 1;
   return seg;
 }
 
@@ -1062,7 +1098,9 @@ export function replayEvent(
         // Split a long iteration into segments at each mid-iteration steer so
         // the post-steer reply renders as its own bubble below the steer,
         // instead of folding into the bubble pinned at the iteration's start.
-        const seg = queenSegmentFor(state, event.execution_id, eventCreatedAt);
+        noteQueenIterStart(state, event);
+        const iterStart = state.queenIterStart[queenIterKey(event)] ?? eventCreatedAt;
+        const seg = queenSegmentFor(state, event.execution_id, iterStart, eventCreatedAt);
         const iterKey = `${event.execution_id}:${iter}:${seg}`;
         if (!state.queenIterText[iterKey]) {
           state.queenIterText[iterKey] = {};
@@ -1213,11 +1251,13 @@ export function replayEventsToMessages(
   let markerCreatedAt: number | null = null;
   const inheritedIds = new Set<string>();
 
-  // Pre-pass: record every steer/queue injection time up front so the
-  // queen-bubble segmentation in the main loop is independent of event
-  // ordering (a delta streamed before its drain still segments correctly).
+  // Pre-pass: record every steer/queue injection time and each iteration's
+  // first text-delta time up front, so the queen-bubble segmentation in the
+  // main loop is independent of event ordering (a delta streamed before its
+  // drain still segments correctly).
   for (const evt of events) {
     if (evt.type === "client_input_committed") recordQueenInjection(state, evt);
+    noteQueenIterStart(state, evt);
   }
 
   for (const evt of events) {
