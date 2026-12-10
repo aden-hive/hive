@@ -221,3 +221,41 @@ def test_stop_playbooks_for_colony_cancels_only_its_runs():
     assert cancelled == ["run_a"]  # only colony_a's run
     assert a_cancelled is True  # its convergence loop was cancelled
     assert b_cancelled is False  # colony_b's run untouched until we tore it down
+
+
+def test_status_and_list_tools_find_runs_outside_recent_window(tmp_path, monkeypatch):
+    """get_playbook_status / list_playbook_runs(run_id=...) must find an old run
+    even when more than `limit` newer runs exist (#7560)."""
+    import asyncio
+    import json
+
+    from framework.host.colony_db import record_playbook_run
+    from framework.tools import playbook_tools
+
+    db = tmp_path / "colony.db"
+    for i in range(205):
+        record_playbook_run(db, run_id=f"pb_{i:03d}", name="enrich", status="done")
+    monkeypatch.setattr(playbook_tools, "_resolve_log_db", lambda _session: (db, None))
+
+    class _Registry:
+        def __init__(self):
+            self.executors = {}
+
+        def register(self, name, _tool, executor):
+            self.executors[name] = executor
+
+    reg = _Registry()
+    playbook_tools.register_playbook_tools(reg, session=object())
+
+    status = json.loads(asyncio.run(reg.executors["get_playbook_status"]({"run_id": "pb_000"})))
+    assert status["run_id"] == "pb_000" and status["status"] == "done"  # run-log row
+
+    listed = json.loads(asyncio.run(reg.executors["list_playbook_runs"]({"run_id": "pb_000"})))
+    assert [r["run_id"] for r in listed["runs"]] == ["pb_000"]
+
+    missing = json.loads(asyncio.run(reg.executors["get_playbook_status"]({"run_id": "pb_nope"})))
+    assert missing["status"] == "not_found"
+
+    # An empty run_id is an exact lookup that matches nothing, not "newest run".
+    empty = json.loads(asyncio.run(reg.executors["get_playbook_status"]({"run_id": ""})))
+    assert empty["status"] == "not_found"
