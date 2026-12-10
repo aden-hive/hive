@@ -10,11 +10,14 @@ export function Switch({
   checked,
   onChange,
   disabled,
+  label,
   className = "",
 }: {
   checked: boolean;
   onChange: (checked: boolean) => void;
   disabled?: boolean;
+  /** Accessible name, for a switch with no text of its own beside it. */
+  label?: string;
   /** Extra classes for the wrapping label (positioning only). */
   className?: string;
 }) {
@@ -26,6 +29,7 @@ export function Switch({
         type="checkbox"
         checked={checked}
         disabled={disabled}
+        aria-label={label}
         onChange={(e) => onChange(e.target.checked)}
         className="sr-only peer"
       />

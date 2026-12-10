@@ -215,18 +215,7 @@ class MCPConnectionManager:
                 case "stdio":
                     client.list_tools()
                     return True
-                case "http":
-                    if not config.url:
-                        return False
-                    with httpx.Client(
-                        base_url=config.url,
-                        headers=config.headers,
-                        timeout=5.0,
-                    ) as http_client:
-                        response = http_client.get("/health")
-                        response.raise_for_status()
-                    return True
-                case "sse":
+                case "http" | "sse":
                     client.list_tools()
                     return True
                 case "unix":

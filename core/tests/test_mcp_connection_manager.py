@@ -142,24 +142,12 @@ def test_reconnect_replaces_client_even_with_existing_refcount(manager):
     assert manager._refcounts["shared"] == 2  # noqa: SLF001 - state assertion for unit test
 
 
-def test_health_check_returns_false_when_server_is_unreachable(manager, monkeypatch):
+def test_health_check_returns_false_when_server_is_unreachable(manager):
+    # An http server is reached through its MCP session (streamable HTTP),
+    # so an unreachable one shows up as the session failing.
     config = MCPServerConfig(name="shared", transport="http", url="http://localhost:9")
-    manager.acquire(config)
-
-    class FailingHttpClient:
-        def __init__(self, **_kwargs):
-            pass
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, exc_type, exc, tb):
-            return False
-
-        def get(self, _path: str):
-            raise httpx.ConnectError("unreachable")
-
-    monkeypatch.setattr("framework.loader.mcp_connection_manager.httpx.Client", FailingHttpClient)
+    client = manager.acquire(config)
+    client.list_tools_error = httpx.ConnectError("unreachable")
 
     assert manager.health_check("shared") is False
 

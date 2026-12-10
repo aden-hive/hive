@@ -1,23 +1,27 @@
 """MCP Client for connecting to Model Context Protocol servers.
 
 This module provides a client for connecting to MCP servers and invoking their tools.
-Supports STDIO, HTTP, UNIX socket, and SSE transports using the official MCP Python SDK.
+Supports STDIO, HTTP (MCP streamable HTTP), SSE, and UNIX socket transports. STDIO,
+HTTP and SSE go through the official MCP Python SDK; remote servers that use
+OAuth get their tokens from :mod:`framework.loader.mcp_oauth`.
 """
 
 import asyncio
 import concurrent.futures
+import contextlib
 import logging
 import os
 import sys
 import threading
 import time
+from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
 import httpx
 
-from framework.loader.mcp_errors import MCPToolNotFoundError
+from framework.loader.mcp_errors import MCPError, MCPSignInRequiredError, MCPToolNotFoundError
 
 logger = logging.getLogger(__name__)
 
@@ -40,7 +44,7 @@ class MCPServerConfig:
     env: dict[str, str] = field(default_factory=dict)
     cwd: str | None = None
 
-    # For HTTP transport
+    # For HTTP (streamable HTTP), SSE and UNIX transports
     url: str | None = None
     headers: dict[str, str] = field(default_factory=dict)
     socket_path: str | None = None
@@ -61,7 +65,7 @@ class MCPTool:
 
 @dataclass
 class _StdioConnection:
-    """One GENERATION of a persistent STDIO/SSE connection.
+    """One GENERATION of a persistent STDIO/HTTP/SSE connection.
 
     All loop/session/teardown state lives on this record, not on the
     client. The owner coroutine closes over ITS OWN record, so a stale
@@ -80,7 +84,6 @@ class _StdioConnection:
     read_stream: Any = None
     write_stream: Any = None
     stdio_context: Any = None  # stdio_client context manager
-    sse_context: Any = None  # sse_client context manager
     stop_event: Any = None  # asyncio.Event, created INSIDE the loop thread
     cleanup_done: Any = None  # threading.Event
     errlog_handle: Any = None
@@ -137,6 +140,75 @@ def _split_mcp_content(items: list[Any]) -> tuple[str, list[dict[str, Any]]]:
         elif hasattr(item, "data"):
             text_parts.append(str(item.data))
     return ("\n".join(text_parts) if text_parts else ""), image_parts
+
+
+# Remote calls: 30s to connect and write, and a read window past the longest
+# tool call (the SDK's own defaults, and above _CALL_RESULT_TIMEOUT).
+_REMOTE_TIMEOUT = httpx.Timeout(30.0, read=300.0)
+
+
+@contextlib.asynccontextmanager
+async def open_remote_session(config: MCPServerConfig, auth: httpx.Auth | None = None) -> AsyncIterator[Any]:
+    """An initialized ``mcp.ClientSession`` with ``config``'s remote server:
+    streamable HTTP for ``"http"``, the older HTTP+SSE transport for ``"sse"``.
+
+    The contexts are entered and exited in the calling task, as anyio needs.
+    A transport failure (an HTTP error, ``auth`` refusing to sign in) surfaces
+    from the ``async with`` as an ExceptionGroup; see :func:`remote_error`.
+    """
+    from mcp import ClientSession
+
+    async with contextlib.AsyncExitStack() as stack:
+        if config.transport == "sse":
+            from mcp.client.sse import sse_client
+
+            read_stream, write_stream = await stack.enter_async_context(sse_client(config.url, headers=config.headers, timeout=30.0, auth=auth))
+        else:
+            from mcp.client.streamable_http import streamable_http_client
+
+            http_client = await stack.enter_async_context(
+                httpx.AsyncClient(headers=config.headers, timeout=_REMOTE_TIMEOUT, auth=auth, follow_redirects=True)
+            )
+            read_stream, write_stream, _ = await stack.enter_async_context(streamable_http_client(config.url, http_client=http_client))
+        session = await stack.enter_async_context(ClientSession(read_stream, write_stream))
+        await session.initialize()
+        yield session
+
+
+def _close_leftover_generators(loop: asyncio.AbstractEventLoop, timeout: float = 2.0) -> None:
+    """Close the async generators still open on a stopped connection loop.
+
+    The SDK's HTTP transports leave some stream generators in reference
+    cycles. Collected later, they'd ask this loop — stopped by then — to
+    close them, and asyncio logs "Task was destroyed but it is pending!"
+    on every disconnect. Closing them now, while the loop can still run, is
+    what ``asyncio.run`` does on the way out too."""
+    try:
+        loop.run_until_complete(asyncio.wait_for(loop.shutdown_asyncgens(), timeout))
+    except Exception:  # noqa: BLE001 - best effort on the way out
+        logger.debug("Closing leftover async generators failed", exc_info=True)
+
+
+def _leaf_errors(exc: BaseException) -> list[BaseException]:
+    if isinstance(exc, BaseExceptionGroup):
+        return [leaf for inner in exc.exceptions for leaf in _leaf_errors(inner)]
+    return [exc]
+
+
+def remote_error(exc: BaseException) -> BaseException:
+    """The error worth reporting from a failed remote connect.
+
+    anyio wraps a failure in the transport's task group in an ExceptionGroup
+    (and cancels the caller on the way), so the cause sits a level or two
+    down. A structured MCPError — sign-in required — beats anything else."""
+    leaves = _leaf_errors(exc)
+    for leaf in leaves:
+        if isinstance(leaf, MCPError):
+            return leaf
+    for leaf in leaves:
+        if not isinstance(leaf, asyncio.CancelledError):
+            return leaf
+    return exc
 
 
 class MCPClient:
@@ -317,12 +389,10 @@ class MCPClient:
 
             if self.config.transport == "stdio":
                 self._connect_stdio()
-            elif self.config.transport == "http":
-                self._connect_http()
+            elif self.config.transport in ("http", "sse"):
+                self._connect_remote()
             elif self.config.transport == "unix":
                 self._connect_unix()
-            elif self.config.transport == "sse":
-                self._connect_sse()
             else:
                 raise ValueError(f"Unsupported transport: {self.config.transport}")
 
@@ -467,26 +537,6 @@ class MCPClient:
         except Exception as e:
             raise RuntimeError(f"Failed to connect to MCP server: {e}") from e
 
-    def _connect_http(self) -> None:
-        """Connect to MCP server via HTTP transport."""
-        if not self.config.url:
-            raise ValueError("url is required for HTTP transport")
-
-        self._http_client = httpx.Client(
-            base_url=self.config.url,
-            headers=self.config.headers,
-            timeout=30.0,
-        )
-
-        # Test connection
-        try:
-            response = self._http_client.get("/health")
-            response.raise_for_status()
-            logger.info(f"Connected to MCP server '{self.config.name}' via HTTP at {self.config.url}")
-        except Exception as e:
-            logger.warning(f"Health check failed for MCP server '{self.config.name}': {e}")
-            # Continue anyway, server might not have health endpoint
-
     def _connect_unix(self) -> None:
         """Connect to MCP server via UNIX domain socket transport."""
         if not self.config.url:
@@ -513,11 +563,15 @@ class MCPClient:
             logger.warning(f"Health check failed for MCP server '{self.config.name}': {e}")
             # Continue anyway, server might not have health endpoint
 
-    def _connect_sse(self) -> None:
-        """Connect to MCP server via SSE transport using MCP SDK with persistent session."""
+    def _connect_remote(self) -> None:
+        """Connect over streamable HTTP or SSE with one persistent SDK session."""
         if not self.config.url:
-            raise ValueError("url is required for SSE transport")
+            raise ValueError(f"url is required for {self.config.transport.upper()} transport")
 
+        from framework.loader.mcp_oauth import auth_for
+
+        auth = auth_for(self.config)
+        label = "HTTP" if self.config.transport == "http" else "SSE"
         try:
             self._generation += 1
             conn = _StdioConnection(generation=self._generation)
@@ -538,34 +592,28 @@ class MCPClient:
                 async def init_connection():
                     conn.stop_event = asyncio.Event()
                     try:
-                        from mcp import ClientSession
-                        from mcp.client.sse import sse_client
-
-                        conn.sse_context = sse_client(
-                            self.config.url,
-                            headers=self.config.headers,
-                            timeout=30.0,
-                        )
-                        (
-                            conn.read_stream,
-                            conn.write_stream,
-                        ) = await conn.sse_context.__aenter__()
-
-                        conn.session = ClientSession(conn.read_stream, conn.write_stream)
-                        await conn.session.__aenter__()
-                        await conn.session.initialize()
-
-                        connection_ready.set()
-                        await conn.stop_event.wait()
-                    except Exception as e:
-                        connection_error.append(e)
-                        connection_ready.set()
+                        async with open_remote_session(self.config, auth) as session:
+                            conn.session = session
+                            connection_ready.set()
+                            await conn.stop_event.wait()
+                            conn.session = None
+                    # BaseException: a transport failure arrives as anyio
+                    # cancelling this task and then an ExceptionGroup.
+                    except BaseException as exc:  # noqa: BLE001
+                        conn.session = None
+                        if not connection_ready.is_set():
+                            connection_error.append(self._connect_failure(remote_error(exc)))
+                        elif not isinstance(exc, asyncio.CancelledError):
+                            # Calls in flight get "Connection closed" and the
+                            # retry path reconnects.
+                            logger.warning("MCP %s connection to '%s' ended: %s", label, self.config.name, remote_error(exc))
                     finally:
-                        await self._cleanup_conn_async(conn)
+                        connection_ready.set()
                         conn.cleanup_done.set()
 
                 conn.loop.create_task(init_connection())
                 conn.loop.run_forever()
+                _close_leftover_generators(conn.loop)
 
             conn.loop_thread = threading.Thread(target=run_event_loop, daemon=True)
             conn.loop_thread.start()
@@ -581,17 +629,26 @@ class MCPClient:
                 raise connection_error[0]
             if not connection_ready.is_set():
                 self._teardown_conn(conn)
-                raise RuntimeError(f"Timed out waiting for MCP SSE connection to initialize (server {self.config.name!r})")
+                raise RuntimeError(f"Timed out waiting for MCP {label} connection to initialize (server {self.config.name!r})")
 
             self._conn = conn
-            logger.info(f"Connected to MCP server '{self.config.name}' via SSE")
+            logger.info(f"Connected to MCP server '{self.config.name}' via {label}")
+        except MCPError:
+            raise  # structured (sign-in required): callers act on its code
         except Exception as e:
             raise RuntimeError(f"Failed to connect to MCP server: {e}") from e
+
+    def _connect_failure(self, error: BaseException) -> BaseException:
+        # The SDK turns a 404 into "Session terminated". Before there is a
+        # session that can only mean the URL isn't an MCP endpoint.
+        if type(error).__name__ == "McpError" and "session terminated" in str(error).lower():
+            return RuntimeError(f"{self.config.url} answered 404 Not Found: is this the server's MCP endpoint URL?")
+        return error
 
     def _discover_tools(self) -> None:
         """Discover available tools from the MCP server."""
         try:
-            if self.config.transport in {"stdio", "sse"}:
+            if self.config.transport in {"stdio", "http", "sse"}:
                 tools_list = self._run_async(self._list_tools_stdio_async())
             else:
                 tools_list = self._list_tools_http()
@@ -637,7 +694,7 @@ class MCPClient:
         return tools_list
 
     def _list_tools_http(self) -> list[dict]:
-        """List tools via HTTP protocol."""
+        """List tools over the UNIX socket transport's JSON-RPC endpoint."""
         if not self._http_client:
             raise RuntimeError("HTTP client not initialized")
 
@@ -709,14 +766,14 @@ class MCPClient:
                 return self._run_async(self._call_tool_stdio_async(tool_name, arguments, conn), conn)
 
             return self._call_tool_with_retry(_stdio_call)
-        elif self.config.transport == "sse":
+        elif self.config.transport in ("http", "sse"):
 
-            def _sse_call() -> Any:
+            def _remote_call() -> Any:
                 conn = self._conn
                 self._thread_call_gen.gen = conn.generation if conn is not None else -1
                 return self._run_async(self._call_tool_stdio_async(tool_name, arguments, conn), conn)
 
-            return self._call_tool_with_retry(_sse_call)
+            return self._call_tool_with_retry(_remote_call)
         elif self.config.transport == "unix":
             return self._call_tool_with_retry(lambda: self._call_tool_http(tool_name, arguments))
         else:
@@ -740,6 +797,12 @@ class MCPClient:
         # name to avoid importing anyio here.
         if type(exc).__name__ in ("ClosedResourceError", "BrokenResourceError", "EndOfStream"):
             return True
+        # A remote session whose transport died answers its pending calls
+        # with McpError "Connection closed"; a server that restarted and
+        # dropped the session id, with "Session terminated".
+        if type(exc).__name__ == "McpError":
+            msg = str(exc).lower()
+            return "connection closed" in msg or "session terminated" in msg
         # mcp SDK frequently wraps transport errors in RuntimeError with a
         # readable message — match on the common signals.
         if isinstance(exc, RuntimeError):
@@ -764,25 +827,35 @@ class MCPClient:
         Applies to all transports:
         - **stdio**: if the subprocess died (broken pipe, closed stream,
           session not initialized), tear it down and start a fresh one.
-        - **sse / unix / http** (httpx-backed): same treatment for
+        - **http**: the same for a session whose transport died ("Connection
+          closed"), the server dropping it ("Session terminated"), or
           ``httpx.ConnectError`` / ``httpx.ReadTimeout``.
+        - **sse / unix** (httpx-backed): ``httpx.ConnectError`` /
+          ``httpx.ReadTimeout`` only.
         """
-        if self.config.transport == "stdio":
+        if self.config.transport in ("stdio", "http"):
+            label = self.config.transport.upper()
             try:
                 return call()
             except BaseException as original_error:
-                if not self._is_stdio_dead_session_error(original_error):
+                if not self._is_stdio_dead_session_error(original_error) and not (
+                    label == "HTTP" and isinstance(original_error, (httpx.ConnectError, httpx.ReadTimeout))
+                ):
                     raise
                 logger.warning(
-                    "Retrying MCP STDIO tool call after dead-session signal from '%s': %s",
+                    "Retrying MCP %s tool call after dead-session signal from '%s': %s",
+                    label,
                     self.config.name,
                     original_error,
                 )
                 try:
                     self._reconnect()
+                except MCPSignInRequiredError:
+                    raise  # the session died because its token stopped working
                 except Exception as reconnect_error:
                     logger.warning(
-                        "Reconnect failed for MCP STDIO server '%s': %s",
+                        "Reconnect failed for MCP %s server '%s': %s",
+                        label,
                         self.config.name,
                         reconnect_error,
                     )
@@ -838,7 +911,7 @@ class MCPClient:
         return None
 
     def _call_tool_http(self, tool_name: str, arguments: dict[str, Any]) -> Any:
-        """Call tool via HTTP protocol."""
+        """Call a tool over the UNIX socket transport's JSON-RPC endpoint."""
         if not self._http_client:
             raise RuntimeError("HTTP client not initialized")
 
@@ -928,7 +1001,7 @@ class MCPClient:
         Cleanup order is critical:
         - The session must be closed BEFORE the transport context manager because the
           session depends on the streams provided by that context.
-        - This mirrors the initialization order in _connect_stdio() / _connect_sse(),
+        - This mirrors the initialization order in _connect_stdio(),
           where the transport context is entered first (providing streams), then the
           session is created with those streams and entered.
         - Do not change this ordering without carefully considering these dependencies.
@@ -959,15 +1032,7 @@ class MCPClient:
         finally:
             conn.stdio_context = None
 
-        try:
-            if conn.sse_context:
-                await conn.sse_context.__aexit__(None, None, None)
-        except asyncio.CancelledError:
-            logger.debug("SSE context cleanup was cancelled; proceeding with best-effort shutdown")
-        except Exception as e:
-            logger.warning(f"Error closing SSE context: {e}")
-        finally:
-            conn.sse_context = None
+        # (HTTP and SSE owners exit their own contexts; see _connect_remote.)
 
         # Third: close errlog file handle if we opened one
         if conn.errlog_handle is not None:

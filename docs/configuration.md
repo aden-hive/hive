@@ -194,6 +194,9 @@ holds off. In `"auto"` mode they apply at once.
 | `sections` | now, people, threads, views, changes | Each `key`, `title`, `limit`, and optionally `max_age_days` and `evidence` |
 | `session_chars`, `message_chars` | `12000`, `400` | How much of one chat, and of one message, a reflection reads |
 
+The switch on her profile page (→ Soul) turns her soul on or off. It sets `enabled` in her entry here, creating
+`{"enabled": true}` when she has none; off keeps the rest of the entry and what she wrote, so on brings both back.
+
 Write the first draft from the dashboard ("Write the first draft"). Everything lives in `queens/<id>/soul/`:
 `soul.json` (current), `history/` (every version), `proposals/`, `log.jsonl` and `state.json` (what each chat
 was read up to).
@@ -494,6 +497,18 @@ hive mcp run comfy run-workflow --workflow-path /abs/wf.json --wait
 ```
 
 Arguments after `--` are the server's command line, so they may start with `-`. Switch an installed server either way with `hive mcp mode <name> cli` or `hive mcp mode <name> tools`, or with **Use from terminal** under Configuration → Skills → MCP Tools → MCP Servers; agents see the change from their next session. A CLI-mode server can use the stdio, SSE or standard MCP HTTP transport, not a unix socket. Its env vars and headers reach the server through the environment, never on the command line, and mcp2cli caches its tool list under `$HIVE_HOME/cache/mcp2cli`.
+
+### Remote servers that sign in
+
+A remote server uses the `http` transport (MCP's streamable HTTP; give the endpoint URL, often ending in `/mcp`) or `sse` (the older HTTP+SSE transport). It can take a fixed token in an `Authorization` header, or sign in with OAuth as the [MCP authorization spec](https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization) describes. For OAuth, add it by URL with no `Authorization` header:
+
+```bash
+hive mcp add --name linear --transport http --url https://mcp.linear.app/mcp
+```
+
+Its row under MCP Servers then shows **Sign in required** and a **Sign in** button. Hive registers itself with the server's authorization server, opens the provider's page in a new tab, and keeps the tokens in `$HIVE_HOME/mcp_oauth/<name>.json`, readable only by you, refreshing them as they expire. Agents get the server's tools from their next session, and a CLI-mode server's `hive mcp run` uses the same tokens. **Sign out** forgets them; removing the server deletes the file.
+
+Some authorization servers, Slack's among them, don't let clients register themselves. Signing in to one of those asks for your own OAuth app's client ID and secret, and shows the redirect URL to add to that app: `<the address you reach Hive at>/api/mcp/oauth/callback`, for example `http://localhost:8787/api/mcp/oauth/callback`.
 
 ## Storage
 

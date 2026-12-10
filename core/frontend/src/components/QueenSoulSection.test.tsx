@@ -7,10 +7,12 @@ const decide = vi.fn();
 const rollback = vi.fn();
 const reflect = vi.fn();
 const probe = vi.fn();
+const setEnabled = vi.fn();
 vi.mock("@/api/queens", () => ({
   queensApi: {
     getSoul: (id: string) => getSoul(id),
     setSoul: (id: string, s: unknown) => setSoul(id, s),
+    setSoulEnabled: (id: string, on: boolean) => setEnabled(id, on),
     decideSoulProposal: (id: string, p: string, a: unknown) => decide(id, p, a),
     rollbackSoul: (id: string, v: number) => rollback(id, v),
     reflectSoul: (id: string, b: boolean) => reflect(id, b),
@@ -60,14 +62,38 @@ const proposal = {
 
 describe("QueenSoulSection", () => {
   beforeEach(() => {
-    for (const f of [getSoul, setSoul, decide, rollback, reflect, probe]) f.mockReset();
+    for (const f of [getSoul, setSoul, decide, rollback, reflect, probe, setEnabled]) f.mockReset();
   });
 
-  it("says how to turn it on when she has no soul", async () => {
+  it("turns her soul on from its switch, and tells the page", async () => {
     getSoul.mockResolvedValue({ queen_id: "queen_x", enabled: false });
+    setEnabled.mockResolvedValue({ ...base, version: 0, history: [] });
+    const onChange = vi.fn();
+    render(<QueenSoulSection queenId="queen_x" onChange={onChange} />);
+
+    const toggle = (await screen.findByRole("checkbox", { name: "Her soul" })) as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
+    fireEvent.click(toggle);
+
+    expect(await screen.findByText("Not written yet")).toBeTruthy();
+    expect(setEnabled).toHaveBeenCalledWith("queen_x", true);
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: true }));
+    expect((screen.getByRole("checkbox", { name: "Her soul" }) as HTMLInputElement).checked).toBe(true);
+  });
+
+  it("turns her soul off, and says why when that fails", async () => {
+    getSoul.mockResolvedValue(base);
+    const { ApiError } = await import("@/api/client");
+    setEnabled.mockRejectedValueOnce(new ApiError(500, { error: "disk full" })).mockResolvedValueOnce({ queen_id: "queen_x", enabled: false });
     render(<QueenSoulSection queenId="queen_x" />);
 
-    expect(await screen.findByText(/She has no soul yet/)).toBeTruthy();
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Her soul" }));
+    expect(await screen.findByText(/disk full/)).toBeTruthy();
+    expect(screen.getByText("Version 2")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "Her soul" }));
+    expect(await screen.findByText("Off")).toBeTruthy();
+    expect(setEnabled).toHaveBeenLastCalledWith("queen_x", false);
   });
 
   it("shows her soul by section with each section's room", async () => {

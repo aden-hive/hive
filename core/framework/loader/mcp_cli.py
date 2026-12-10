@@ -21,6 +21,7 @@ connection details.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
@@ -34,10 +35,13 @@ from framework.loader.mcp_errors import MCPError, MCPErrorCode
 
 logger = logging.getLogger(__name__)
 
+_OAUTH_TOKEN_VAR = "HIVE_MCP_OAUTH_TOKEN"
 
-def mcp2cli_invocation(config: MCPServerConfig) -> tuple[list[str], dict[str, str], str | None]:
+
+def mcp2cli_invocation(config: MCPServerConfig, bearer_token: str | None = None) -> tuple[list[str], dict[str, str], str | None]:
     """The mcp2cli flags that name ``config``'s server, the env they need,
-    and the directory to run in.
+    and the directory to run in. ``bearer_token`` is an OAuth access token
+    from a sign-in in Hive (:func:`framework.loader.mcp_oauth.fresh_access_token`).
 
     Raises:
         MCPError: for a unix-socket server, which mcp2cli can't reach.
@@ -52,8 +56,7 @@ def mcp2cli_invocation(config: MCPServerConfig) -> tuple[list[str], dict[str, st
             env.update(config.env)
             return [*argv, *_cache_key(argv, env)], env, config.cwd
         case "http" | "sse":
-            # "http" lets mcp2cli negotiate: streamable HTTP, else SSE. (Hive's
-            # own http client posts JSON-RPC to <url>/mcp/v1 instead.)
+            # "http" lets mcp2cli negotiate: streamable HTTP, else SSE.
             argv = ["--mcp", config.url or ""]
             if config.transport == "sse":
                 argv += ["--transport", "sse"]
@@ -61,7 +64,12 @@ def mcp2cli_invocation(config: MCPServerConfig) -> tuple[list[str], dict[str, st
                 var = f"HIVE_MCP_HEADER_{i}"
                 env[var] = value
                 argv += ["--auth-header", f"{header}:env:{var}"]
-            return [*argv, *_cache_key(argv, env)], env, None
+            # Keyed before the token joins: a refreshed token mustn't refetch the tool list.
+            cache_key = _cache_key(argv, env)
+            if bearer_token:
+                env[_OAUTH_TOKEN_VAR] = f"Bearer {bearer_token}"
+                argv += ["--auth-header", f"Authorization:env:{_OAUTH_TOKEN_VAR}"]
+            return [*argv, *cache_key], env, None
         case _:
             raise MCPError(
                 code=MCPErrorCode.MCP_PROTOCOL_MISMATCH,
@@ -93,8 +101,18 @@ def run(config: MCPServerConfig, args: list[str]) -> int:
     import mcp2cli
 
     from framework.config import HIVE_HOME
+    from framework.loader import mcp_oauth
 
-    source, env, cwd = mcp2cli_invocation(config)
+    # A server signed in to from Hive's UI: hand mcp2cli the token (refreshed
+    # if it expired) rather than having it sign in from an agent's terminal.
+    bearer_token = asyncio.run(mcp_oauth.fresh_access_token(config)) if mcp_oauth.signed_in(config) else None
+    if mcp_oauth.signed_in(config) and bearer_token is None:
+        print(
+            f"Hive's sign-in to '{config.name}' has expired. Sign in again on it under MCP Servers (Configuration → Skills → MCP Tools).",
+            file=sys.stderr,
+        )
+        return 1
+    source, env, cwd = mcp2cli_invocation(config, bearer_token)
     saved_environ, saved_argv, saved_cwd = dict(os.environ), sys.argv, os.getcwd()
     os.environ.update(env)
     # Keep mcp2cli's tool-list cache and usage stats with the rest of Hive's state.

@@ -209,10 +209,11 @@ def test_call_tool_retry_exhausted_raises_original_error_for_unix(monkeypatch):
 
 
 def test_call_tool_http_preserves_runtime_error_wrapping(monkeypatch):
-    client = MCPClient(MCPServerConfig(name="http-server", transport="http"))
+    # The JSON-RPC-over-HTTP path now serves only the UNIX socket transport.
+    client = MCPClient(MCPServerConfig(name="unix-server", transport="unix"))
     client._connected = True  # noqa: SLF001 - direct unit test
     client._tools = {  # noqa: SLF001 - direct unit test
-        "ping": MCPTool("ping", "Ping tool", {}, "http-server")
+        "ping": MCPTool("ping", "Ping tool", {}, "unix-server")
     }
 
     connect_error = httpx.ConnectError("first failure")

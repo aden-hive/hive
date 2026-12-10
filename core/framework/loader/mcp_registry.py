@@ -417,6 +417,9 @@ class MCPRegistry:
             )
         del data["servers"][name]
         self._write_installed(data)
+        from framework.loader.mcp_oauth import forget
+
+        forget(name)  # its OAuth tokens, if it signed in
         logger.info("Removed MCP server '%s'", name)
 
     def enable(self, name: str) -> None:
@@ -988,12 +991,17 @@ class MCPRegistry:
             entry["last_tool_count"] = len(tools)
             entry["last_health_status"] = "healthy"
             entry["last_error"] = None
+            entry["last_error_code"] = None
             entry["last_validated_with_hive_version"] = self._get_hive_version()
         except Exception as exc:
             result["status"] = "unhealthy"
-            result["error"] = str(exc)
+            # An MCPError's str() is a multi-line report; the UI shows one line.
+            result["error"] = f"{exc.what}. {exc.why}" if isinstance(exc, MCPError) else str(exc)
+            # Lets the UI offer "Sign in" for MCP_SIGN_IN_REQUIRED.
+            result["error_code"] = exc.code.value if isinstance(exc, MCPError) else None
             entry["last_health_status"] = "unhealthy"
-            entry["last_error"] = str(exc)
+            entry["last_error"] = result["error"]
+            entry["last_error_code"] = result["error_code"]
 
         entry["last_health_check_at"] = now
         self._write_installed(data)
