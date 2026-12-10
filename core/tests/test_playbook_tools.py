@@ -221,3 +221,38 @@ def test_stop_playbooks_for_colony_cancels_only_its_runs():
     assert cancelled == ["run_a"]  # only colony_a's run
     assert a_cancelled is True  # its convergence loop was cancelled
     assert b_cancelled is False  # colony_b's run untouched until we tore it down
+
+
+def test_rejected_concurrency_does_not_overwrite_saved_playbook(tmp_path, monkeypatch):
+    """An inline playbook rejected for its concurrency must not replace the last
+    valid saved playbook of the same name (#7559)."""
+    import asyncio
+    import json
+    from types import SimpleNamespace
+
+    from framework.host import colony_binding
+    from framework.tools import playbook_tools
+
+    binding = colony_binding.ColonyBinding(name="demo", dir=tmp_path, tracker_db=tmp_path / "tracker.db")
+    monkeypatch.setattr(colony_binding, "current_binding", lambda: binding)
+
+    valid = 'meta = {"name": "regression-test", "concurrency": 4}\n\nasync def run(args):\n    return {}\n'
+    saved = playbook_tools._persist_script(tmp_path, "regression-test", valid)
+    assert saved is not None
+
+    class _Registry:
+        def __init__(self):
+            self.executors = {}
+
+        def register(self, name, _tool, executor):
+            self.executors[name] = executor
+
+    reg = _Registry()
+    session = SimpleNamespace(colony=SimpleNamespace(_config=None, _tools=[]))
+    playbook_tools.register_playbook_tools(reg, session=session)
+
+    for bad in ('"invalid"', str(playbook_tools._MAX_PLAYBOOK_CONCURRENCY + 1)):
+        script = valid.replace('"concurrency": 4', f'"concurrency": {bad}')
+        out = json.loads(asyncio.run(reg.executors["run_playbook"]({"playbook": script})))
+        assert out["status"] == "failed" and "concurrency" in out["error"]
+        assert saved.read_text(encoding="utf-8") == valid

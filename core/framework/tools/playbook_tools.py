@@ -403,6 +403,14 @@ def register_playbook_tools(registry: Any, session: Any = None) -> int:
                 }
             )
 
+        # ---- concurrency: queen-declared, honored, rejected only if too big ----
+        # Validated BEFORE persisting, so a rejected script never overwrites the
+        # last valid saved playbook of the same name.
+        concurrency, cerr = _resolve_concurrency(run._meta or {})
+        if cerr is not None:
+            return json.dumps({"status": "failed", "run_id": run_id, "error": cerr})
+        run._concurrency_cap = concurrency  # chunk defaults to this; converge honors it
+
         # ---- persist the script to colony scope (this is how resume works) --
         # Re-running is resume: re-invoke this SAME script over the current
         # tracker and done rows are skipped. An inline script is saved to the
@@ -415,12 +423,6 @@ def register_playbook_tools(registry: Any, session: Any = None) -> int:
             _saved = _persist_script(binding.dir, (run._meta or {}).get("name") or run_id, script)
             saved_path = str(_saved) if _saved else None
         saved_name = (run._meta or {}).get("name")
-
-        # ---- concurrency: queen-declared, honored, rejected only if too big ----
-        concurrency, cerr = _resolve_concurrency(run._meta or {})
-        if cerr is not None:
-            return json.dumps({"status": "failed", "run_id": run_id, "error": cerr})
-        run._concurrency_cap = concurrency  # chunk defaults to this; converge honors it
 
         # Honor it: raise the colony's effective cap so the scheduler admits this
         # many at once (never LOWER — that would starve other colony work). The
