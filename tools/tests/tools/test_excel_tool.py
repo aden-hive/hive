@@ -19,15 +19,13 @@ if openpyxl_available:
     from aden_tools.tools.excel_tool.excel_tool import register_tools
 
 # Test IDs for sandbox
-TEST_AGENT_ID = "test-workspace"
 TEST_AGENT_ID = "test-agent"
-current = "test-session"
 
 
 @pytest.fixture
 def excel_tools(mcp: FastMCP, tmp_path: Path):
     """Register all Excel tools and return them as a dict."""
-    with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+    with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
         register_tools(mcp)
         yield {
             "excel_read": mcp._tool_manager._tools["excel_read"].fn,
@@ -158,12 +156,10 @@ class TestExcelRead:
 
     def test_read_basic_xlsx(self, excel_read_fn, basic_xlsx, tmp_path):
         """Read a basic Excel file successfully."""
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             result = excel_read_fn(
                 path="basic.xlsx",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
             )
 
         assert result["success"] is True
@@ -177,12 +173,10 @@ class TestExcelRead:
 
     def test_read_specific_sheet(self, excel_read_fn, multi_sheet_xlsx, tmp_path):
         """Read a specific sheet from an Excel file."""
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             result = excel_read_fn(
                 path="multi_sheet.xlsx",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
                 sheet="Products",
             )
 
@@ -194,12 +188,10 @@ class TestExcelRead:
 
     def test_read_nonexistent_sheet_error(self, excel_read_fn, multi_sheet_xlsx, tmp_path):
         """Return error for non-existent sheet."""
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             result = excel_read_fn(
                 path="multi_sheet.xlsx",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
                 sheet="NonExistent",
             )
 
@@ -209,12 +201,10 @@ class TestExcelRead:
 
     def test_read_with_limit(self, excel_read_fn, basic_xlsx, tmp_path):
         """Read Excel with row limit."""
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             result = excel_read_fn(
                 path="basic.xlsx",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
                 limit=2,
             )
 
@@ -228,12 +218,10 @@ class TestExcelRead:
 
     def test_read_with_offset(self, excel_read_fn, basic_xlsx, tmp_path):
         """Read Excel with row offset."""
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             result = excel_read_fn(
                 path="basic.xlsx",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
                 offset=1,
             )
 
@@ -245,12 +233,10 @@ class TestExcelRead:
 
     def test_read_with_limit_and_offset(self, excel_read_fn, large_xlsx, tmp_path):
         """Read Excel with both limit and offset (pagination)."""
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             result = excel_read_fn(
                 path="large.xlsx",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
                 limit=10,
                 offset=50,
             )
@@ -265,12 +251,10 @@ class TestExcelRead:
 
     def test_file_not_found(self, excel_read_fn, session_dir, tmp_path):
         """Return error for non-existent file."""
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             result = excel_read_fn(
                 path="nonexistent.xlsx",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
             )
 
         assert "error" in result
@@ -282,12 +266,10 @@ class TestExcelRead:
         txt_file = session_dir / "data.txt"
         txt_file.write_text("name,age\nAlice,30\n", encoding="utf-8")
 
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             result = excel_read_fn(
                 path="data.txt",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
             )
 
         assert "error" in result
@@ -295,12 +277,10 @@ class TestExcelRead:
 
     def test_empty_xlsx_file(self, excel_read_fn, empty_xlsx, tmp_path):
         """Read empty Excel file (returns empty result)."""
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             result = excel_read_fn(
                 path="empty.xlsx",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
             )
 
         assert result["success"] is True
@@ -309,12 +289,10 @@ class TestExcelRead:
 
     def test_headers_only_xlsx(self, excel_read_fn, headers_only_xlsx, tmp_path):
         """Read Excel with only headers (no data rows)."""
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             result = excel_read_fn(
                 path="headers_only.xlsx",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
             )
 
         assert result["success"] is True
@@ -325,24 +303,20 @@ class TestExcelRead:
 
     def test_path_traversal_blocked(self, excel_read_fn, session_dir, tmp_path):
         """Prevent path traversal attacks."""
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             result = excel_read_fn(
                 path="../../../etc/passwd.xlsx",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
             )
 
         assert "error" in result
 
     def test_negative_limit(self, excel_read_fn, basic_xlsx, tmp_path):
         """Return error for negative limit."""
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             result = excel_read_fn(
                 path="basic.xlsx",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
                 limit=-1,
             )
 
@@ -351,12 +325,10 @@ class TestExcelRead:
 
     def test_negative_offset(self, excel_read_fn, basic_xlsx, tmp_path):
         """Return error for negative offset."""
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             result = excel_read_fn(
                 path="basic.xlsx",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
                 offset=-1,
             )
 
@@ -365,12 +337,10 @@ class TestExcelRead:
 
     def test_offset_beyond_rows(self, excel_read_fn, basic_xlsx, tmp_path):
         """Offset beyond available rows returns empty result."""
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             result = excel_read_fn(
                 path="basic.xlsx",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
                 offset=100,
             )
 
@@ -381,12 +351,10 @@ class TestExcelRead:
 
     def test_read_with_dates(self, excel_read_fn, xlsx_with_dates, tmp_path):
         """Read Excel with date values (should serialize to ISO format)."""
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             result = excel_read_fn(
                 path="dates.xlsx",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
             )
 
         assert result["success"] is True
@@ -399,12 +367,10 @@ class TestExcelWrite:
 
     def test_write_new_xlsx(self, excel_tools, session_dir, tmp_path):
         """Write a new Excel file successfully."""
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             result = excel_tools["excel_write"](
                 path="output.xlsx",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
                 columns=["name", "age", "city"],
                 rows=[
                     {"name": "Alice", "age": 30, "city": "NYC"},
@@ -423,12 +389,10 @@ class TestExcelWrite:
 
     def test_write_with_custom_sheet_name(self, excel_tools, session_dir, tmp_path):
         """Write Excel with custom sheet name."""
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             result = excel_tools["excel_write"](
                 path="output.xlsx",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
                 columns=["id", "value"],
                 rows=[{"id": 1, "value": 100}],
                 sheet="MyData",
@@ -439,12 +403,10 @@ class TestExcelWrite:
 
     def test_write_creates_parent_directories(self, excel_tools, session_dir, tmp_path):
         """Write creates parent directories if needed."""
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             result = excel_tools["excel_write"](
                 path="subdir/nested/output.xlsx",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
                 columns=["id"],
                 rows=[{"id": 1}],
             )
@@ -454,12 +416,10 @@ class TestExcelWrite:
 
     def test_write_empty_columns_error(self, excel_tools, session_dir, tmp_path):
         """Return error when columns is empty."""
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             result = excel_tools["excel_write"](
                 path="output.xlsx",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
                 columns=[],
                 rows=[],
             )
@@ -469,12 +429,10 @@ class TestExcelWrite:
 
     def test_write_non_xlsx_extension_error(self, excel_tools, session_dir, tmp_path):
         """Return error for non-Excel file extension."""
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             result = excel_tools["excel_write"](
                 path="output.txt",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
                 columns=["id"],
                 rows=[],
             )
@@ -484,12 +442,10 @@ class TestExcelWrite:
 
     def test_write_empty_rows(self, excel_tools, session_dir, tmp_path):
         """Write Excel with headers but no rows."""
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             result = excel_tools["excel_write"](
                 path="output.xlsx",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
                 columns=["name", "age"],
                 rows=[],
             )
@@ -503,12 +459,10 @@ class TestExcelAppend:
 
     def test_append_to_existing_xlsx(self, excel_tools, basic_xlsx, tmp_path):
         """Append rows to an existing Excel file."""
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             result = excel_tools["excel_append"](
                 path="basic.xlsx",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
                 rows=[
                     {"name": "David", "age": 28, "city": "Seattle"},
                     {"name": "Eve", "age": 32, "city": "Boston"},
@@ -521,12 +475,10 @@ class TestExcelAppend:
 
     def test_append_to_specific_sheet(self, excel_tools, multi_sheet_xlsx, tmp_path):
         """Append rows to a specific sheet."""
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             result = excel_tools["excel_append"](
                 path="multi_sheet.xlsx",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
                 rows=[{"id": 3, "name": "Doohickey", "price": 49.99}],
                 sheet="Products",
             )
@@ -537,12 +489,10 @@ class TestExcelAppend:
 
     def test_append_file_not_found(self, excel_tools, session_dir, tmp_path):
         """Return error when file doesn't exist."""
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             result = excel_tools["excel_append"](
                 path="nonexistent.xlsx",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
                 rows=[{"name": "Alice"}],
             )
 
@@ -551,12 +501,10 @@ class TestExcelAppend:
 
     def test_append_empty_rows_error(self, excel_tools, basic_xlsx, tmp_path):
         """Return error when rows is empty."""
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             result = excel_tools["excel_append"](
                 path="basic.xlsx",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
                 rows=[],
             )
 
@@ -568,12 +516,10 @@ class TestExcelAppend:
         txt_file = session_dir / "data.txt"
         txt_file.write_text("name\nAlice\n", encoding="utf-8")
 
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             result = excel_tools["excel_append"](
                 path="data.txt",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
                 rows=[{"name": "Bob"}],
             )
 
@@ -586,12 +532,10 @@ class TestExcelInfo:
 
     def test_get_info_basic_xlsx(self, excel_tools, basic_xlsx, tmp_path):
         """Get info about a basic Excel file."""
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             result = excel_tools["excel_info"](
                 path="basic.xlsx",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
             )
 
         assert result["success"] is True
@@ -606,12 +550,10 @@ class TestExcelInfo:
 
     def test_get_info_multi_sheet_xlsx(self, excel_tools, multi_sheet_xlsx, tmp_path):
         """Get info about a multi-sheet Excel file."""
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             result = excel_tools["excel_info"](
                 path="multi_sheet.xlsx",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
             )
 
         assert result["success"] is True
@@ -622,12 +564,10 @@ class TestExcelInfo:
 
     def test_get_info_file_not_found(self, excel_tools, session_dir, tmp_path):
         """Return error when file doesn't exist."""
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             result = excel_tools["excel_info"](
                 path="nonexistent.xlsx",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
             )
 
         assert "error" in result
@@ -638,12 +578,10 @@ class TestExcelInfo:
         txt_file = session_dir / "data.txt"
         txt_file.write_text("name\nAlice\n", encoding="utf-8")
 
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             result = excel_tools["excel_info"](
                 path="data.txt",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
             )
 
         assert "error" in result
@@ -655,12 +593,10 @@ class TestExcelSheetList:
 
     def test_list_sheets_basic(self, excel_tools, basic_xlsx, tmp_path):
         """List sheets in a basic Excel file."""
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             result = excel_tools["excel_sheet_list"](
                 path="basic.xlsx",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
             )
 
         assert result["success"] is True
@@ -669,12 +605,10 @@ class TestExcelSheetList:
 
     def test_list_sheets_multi_sheet(self, excel_tools, multi_sheet_xlsx, tmp_path):
         """List sheets in a multi-sheet Excel file."""
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             result = excel_tools["excel_sheet_list"](
                 path="multi_sheet.xlsx",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
             )
 
         assert result["success"] is True
@@ -685,12 +619,10 @@ class TestExcelSheetList:
 
     def test_list_sheets_file_not_found(self, excel_tools, session_dir, tmp_path):
         """Return error when file doesn't exist."""
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             result = excel_tools["excel_sheet_list"](
                 path="nonexistent.xlsx",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
             )
 
         assert "error" in result
@@ -701,12 +633,10 @@ class TestExcelSheetList:
         txt_file = session_dir / "data.txt"
         txt_file.write_text("name\nAlice\n", encoding="utf-8")
 
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             result = excel_tools["excel_sheet_list"](
                 path="data.txt",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
             )
 
         assert "error" in result
@@ -724,13 +654,11 @@ class TestExcelIntegration:
             {"name": "Charlie", "score": 92},
         ]
 
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             # Write
             write_result = excel_tools["excel_write"](
                 path="test.xlsx",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
                 columns=["name", "score"],
                 rows=test_data,
             )
@@ -739,9 +667,7 @@ class TestExcelIntegration:
             # Read back
             read_result = excel_tools["excel_read"](
                 path="test.xlsx",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
             )
 
         assert read_result["success"] is True
@@ -751,13 +677,11 @@ class TestExcelIntegration:
 
     def test_write_append_read(self, excel_tools, session_dir, tmp_path):
         """Write, append, and then read back all data."""
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             # Write initial data
             excel_tools["excel_write"](
                 path="test.xlsx",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
                 columns=["id", "value"],
                 rows=[{"id": 1, "value": "A"}, {"id": 2, "value": "B"}],
             )
@@ -765,18 +689,14 @@ class TestExcelIntegration:
             # Append more data
             excel_tools["excel_append"](
                 path="test.xlsx",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
                 rows=[{"id": 3, "value": "C"}, {"id": 4, "value": "D"}],
             )
 
             # Read back
             read_result = excel_tools["excel_read"](
                 path="test.xlsx",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
             )
 
         assert read_result["success"] is True
@@ -795,12 +715,10 @@ class TestExcelSql:
 
     def test_sql_basic_query(self, excel_tools, basic_xlsx, tmp_path):
         """Run basic SQL query on Excel file."""
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             result = excel_tools["excel_sql"](
                 path="basic.xlsx",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
                 query="SELECT * FROM data",
             )
 
@@ -810,12 +728,10 @@ class TestExcelSql:
 
     def test_sql_with_filter(self, excel_tools, basic_xlsx, tmp_path):
         """Run SQL query with WHERE clause."""
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             result = excel_tools["excel_sql"](
                 path="basic.xlsx",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
                 query="SELECT * FROM data WHERE age > 25",
             )
 
@@ -824,12 +740,10 @@ class TestExcelSql:
 
     def test_sql_with_aggregation(self, excel_tools, basic_xlsx, tmp_path):
         """Run SQL query with aggregation."""
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             result = excel_tools["excel_sql"](
                 path="basic.xlsx",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
                 query="SELECT COUNT(*) as count, AVG(age) as avg_age FROM data",
             )
 
@@ -839,12 +753,10 @@ class TestExcelSql:
 
     def test_sql_specific_sheet(self, excel_tools, multi_sheet_xlsx, tmp_path):
         """Run SQL query on specific sheet."""
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             result = excel_tools["excel_sql"](
                 path="multi_sheet.xlsx",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
                 query="SELECT * FROM data WHERE price > 100",
                 sheet="Products",
             )
@@ -855,12 +767,10 @@ class TestExcelSql:
 
     def test_sql_join_sheets(self, excel_tools, multi_sheet_xlsx, tmp_path):
         """Join data across multiple sheets."""
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             result = excel_tools["excel_sql"](
                 path="multi_sheet.xlsx",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
                 query="SELECT e.name, p.name as product FROM Employees e, Products p",
             )
 
@@ -870,12 +780,10 @@ class TestExcelSql:
 
     def test_sql_empty_query_error(self, excel_tools, basic_xlsx, tmp_path):
         """Return error for empty query."""
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             result = excel_tools["excel_sql"](
                 path="basic.xlsx",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
                 query="",
             )
 
@@ -884,12 +792,10 @@ class TestExcelSql:
 
     def test_sql_non_select_rejected(self, excel_tools, basic_xlsx, tmp_path):
         """Reject non-SELECT queries for security."""
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             result = excel_tools["excel_sql"](
                 path="basic.xlsx",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
                 query="DELETE FROM data",
             )
 
@@ -898,12 +804,10 @@ class TestExcelSql:
 
     def test_sql_drop_blocked(self, excel_tools, basic_xlsx, tmp_path):
         """Block DROP statements."""
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             result = excel_tools["excel_sql"](
                 path="basic.xlsx",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
                 query="DROP TABLE data",
             )
 
@@ -911,25 +815,51 @@ class TestExcelSql:
 
     def test_sql_insert_blocked(self, excel_tools, basic_xlsx, tmp_path):
         """Block INSERT statements."""
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             result = excel_tools["excel_sql"](
                 path="basic.xlsx",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
                 query="INSERT INTO data VALUES ('x', 1, 'y')",
             )
 
         assert "error" in result
 
+    def test_sql_allows_columns_containing_keywords(self, excel_tools, session_dir, tmp_path):
+        """Column names like created_at/updated_at must not trip the CREATE/UPDATE block (#7412)."""
+        wb = Workbook()
+        ws = wb.active
+        ws.append(["id", "created_at", "updated_at", "deleted_flag"])
+        ws.append([1, "2026-01-01", "2026-02-01", False])
+        wb.save(session_dir / "timestamps.xlsx")
+        wb.close()
+
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
+            result = excel_tools["excel_sql"](
+                path="timestamps.xlsx",
+                agent_id=TEST_AGENT_ID,
+                query="SELECT created_at, updated_at, deleted_flag FROM data",
+            )
+
+        assert result["success"] is True
+        assert result["columns"] == ["created_at", "updated_at", "deleted_flag"]
+
+    def test_sql_keyword_after_select_blocked(self, excel_tools, basic_xlsx, tmp_path):
+        """A disallowed keyword appearing as a whole word is still blocked."""
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
+            result = excel_tools["excel_sql"](
+                path="basic.xlsx",
+                agent_id=TEST_AGENT_ID,
+                query="SELECT * FROM data; DROP TABLE data",
+            )
+
+        assert result["error"] == "'DROP' is not allowed in queries"
+
     def test_sql_file_not_found(self, excel_tools, session_dir, tmp_path):
         """Return error when file doesn't exist."""
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             result = excel_tools["excel_sql"](
                 path="nonexistent.xlsx",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
                 query="SELECT * FROM data",
             )
 
@@ -942,12 +872,10 @@ class TestExcelSearch:
 
     def test_search_basic_contains(self, excel_tools, basic_xlsx, tmp_path):
         """Search for text containing a term."""
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             result = excel_tools["excel_search"](
                 path="basic.xlsx",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
                 search_term="Alice",
             )
 
@@ -957,12 +885,10 @@ class TestExcelSearch:
 
     def test_search_case_insensitive(self, excel_tools, basic_xlsx, tmp_path):
         """Search is case-insensitive by default."""
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             result = excel_tools["excel_search"](
                 path="basic.xlsx",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
                 search_term="alice",
                 case_sensitive=False,
             )
@@ -972,12 +898,10 @@ class TestExcelSearch:
 
     def test_search_case_sensitive(self, excel_tools, basic_xlsx, tmp_path):
         """Case-sensitive search."""
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             result = excel_tools["excel_search"](
                 path="basic.xlsx",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
                 search_term="alice",
                 case_sensitive=True,
             )
@@ -988,12 +912,10 @@ class TestExcelSearch:
 
     def test_search_exact_match(self, excel_tools, basic_xlsx, tmp_path):
         """Search with exact match."""
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             result = excel_tools["excel_search"](
                 path="basic.xlsx",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
                 search_term="NYC",
                 match_type="exact",
             )
@@ -1004,12 +926,10 @@ class TestExcelSearch:
 
     def test_search_starts_with(self, excel_tools, basic_xlsx, tmp_path):
         """Search with starts_with match."""
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             result = excel_tools["excel_search"](
                 path="basic.xlsx",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
                 search_term="Ch",
                 match_type="starts_with",
             )
@@ -1020,12 +940,10 @@ class TestExcelSearch:
 
     def test_search_across_sheets(self, excel_tools, multi_sheet_xlsx, tmp_path):
         """Search across all sheets."""
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             result = excel_tools["excel_search"](
                 path="multi_sheet.xlsx",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
                 search_term="Alice",
             )
 
@@ -1036,12 +954,10 @@ class TestExcelSearch:
 
     def test_search_specific_sheet(self, excel_tools, multi_sheet_xlsx, tmp_path):
         """Search in specific sheet only."""
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             result = excel_tools["excel_search"](
                 path="multi_sheet.xlsx",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
                 search_term="Widget",
                 sheet="Products",
             )
@@ -1052,12 +968,10 @@ class TestExcelSearch:
 
     def test_search_skips_header_row(self, excel_tools, basic_xlsx, tmp_path):
         """Search should not match column header names."""
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             result = excel_tools["excel_search"](
                 path="basic.xlsx",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
                 search_term="name",
                 match_type="exact",
             )
@@ -1067,12 +981,10 @@ class TestExcelSearch:
 
     def test_search_no_matches(self, excel_tools, basic_xlsx, tmp_path):
         """Search returns empty when no matches."""
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             result = excel_tools["excel_search"](
                 path="basic.xlsx",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
                 search_term="ZZZZNOTFOUND",
             )
 
@@ -1082,12 +994,10 @@ class TestExcelSearch:
 
     def test_search_empty_term_error(self, excel_tools, basic_xlsx, tmp_path):
         """Return error for empty search term."""
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             result = excel_tools["excel_search"](
                 path="basic.xlsx",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
                 search_term="",
             )
 
@@ -1096,12 +1006,10 @@ class TestExcelSearch:
 
     def test_search_invalid_match_type(self, excel_tools, basic_xlsx, tmp_path):
         """Return error for invalid match_type."""
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             result = excel_tools["excel_search"](
                 path="basic.xlsx",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
                 search_term="test",
                 match_type="invalid",
             )
@@ -1111,12 +1019,10 @@ class TestExcelSearch:
 
     def test_search_file_not_found(self, excel_tools, session_dir, tmp_path):
         """Return error when file doesn't exist."""
-        with patch("aden_tools.tools.file_system_toolkits.security.WORKSPACES_DIR", str(tmp_path)):
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
             result = excel_tools["excel_search"](
                 path="nonexistent.xlsx",
-                workspace_id=TEST_AGENT_ID,
                 agent_id=TEST_AGENT_ID,
-                session_id=current,
                 search_term="test",
             )
 
