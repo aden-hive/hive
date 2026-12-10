@@ -55,6 +55,13 @@ def _echo(config: MCPServerConfig) -> str:
         client.disconnect()
 
 
+def _assert_owner_only(path) -> None:
+    # Windows has no POSIX mode bits (it reports 0o666); there the file is
+    # guarded by the ACLs of the user's own profile, where HIVE_HOME lives.
+    if os.name != "nt":
+        assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
+
+
 def _expire_stored_token(config: MCPServerConfig) -> None:
     OAuthStore(config.name, config.url)._update(expires_at=time.time() - 1)  # noqa: SLF001
 
@@ -63,7 +70,7 @@ def test_the_store_is_owner_only_and_bound_to_the_servers_url(tmp_path):
     path = tmp_path / "demo.json"
     asyncio.run(OAuthStore("demo", "https://a.example/mcp", path=path).set_tokens(OAuthToken(access_token="t", expires_in=3600)))
 
-    assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
+    _assert_owner_only(path)
     assert OAuthStore("demo", "https://a.example/mcp", path=path).load_tokens().access_token == "t"
     # Same name, another server: its tokens must not travel there.
     assert OAuthStore("demo", "https://b.example/mcp", path=path).load_tokens() is None
@@ -94,7 +101,7 @@ async def test_signing_in_stores_tokens_that_later_connects_use():
         assert (login.status, login.tool_count) == ("signed_in", 1)
         assert (server.oauth.registrations, server.oauth.authorizations) == (1, 1)
         store = OAuthStore(config.name, config.url)
-        assert stat.S_IMODE(os.stat(store.path).st_mode) == 0o600
+        _assert_owner_only(store.path)
         assert await asyncio.to_thread(_echo, config) == "echo: hi"
 
 
