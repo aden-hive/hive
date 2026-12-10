@@ -273,20 +273,23 @@ class PlaybookRun:
         schema: dict[str, Any] | None = None,
         goal: str | None = None,
     ) -> dict[str, Any]:
-        """Dispatch through the lane's rate gate (start-rate) then its semaphore
-        (simultaneity), if declared. The gate is the OUTER throttle so spacing is
-        applied before a worker occupies a concurrency slot."""
+        """Dispatch through the lane's semaphore (simultaneity) then its rate gate
+        (start-rate), if declared. The gate is taken INSIDE the semaphore: a slot
+        reserved while still queued for the semaphore could elapse during that
+        wait, letting queued workers start back-to-back once a slot frees up.
+        Reserving after the slot is held keeps actual starts >= min_interval
+        apart (#7558)."""
         kwargs: dict[str, Any] = {"data": data, "profile": profile, "timeout": timeout, "schema": schema}
         # Forwarded only when set — keeps older dispatch_one implementations
         # (and test fakes) with the pre-goal signature working unchanged.
         if goal is not None:
             kwargs["goal"] = goal
         gate = self._lane_gates.get(lane) if lane else None
-        if gate is not None:
-            await gate.acquire()  # space dispatches >= min_interval apart
         sem = self._lanes.get(lane) if lane else None
         if sem is not None:
-            async with sem:  # then bound simultaneity
+            async with sem:  # bound simultaneity
+                if gate is not None:
+                    await gate.acquire()  # then space actual starts >= min_interval apart
                 return await self._dispatch_one(task_text, **kwargs)
         if lane and sem is None:
             self.log(f"warning: lane '{lane}' not declared via lane(); dispatching unthrottled")

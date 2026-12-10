@@ -225,6 +225,38 @@ def test_rate_gate_composes_with_concurrency():
     assert colony.max_inflight == 2, "rows must actually overlap — the gate must not serialize a concurrency>1 lane"
 
 
+def test_rate_gate_spaces_starts_when_semaphore_is_contended():
+    # #7558: with the gate taken BEFORE the semaphore, workers queued behind a
+    # slow worker burned their gate wait while blocked on the semaphore and then
+    # started back-to-back once it freed. Actual starts must stay >= min_interval
+    # apart even when the lane semaphore is contended.
+    colony = FakeColony([str(i) for i in range(4)])
+    starts: list[float] = []
+    original = colony.dispatch_one
+
+    async def dispatch_one(task, **kwargs):
+        starts.append(time.monotonic())
+        if len(starts) == 1:
+            await asyncio.sleep(0.35)  # first worker holds the only slot
+        return await original(task, **kwargs)
+
+    out = asyncio.run(
+        run_playbook_script(
+            make_script(max_rounds=1, lane_concurrency=1, chunk=4, rate_per_min=600),  # 0.1s interval
+            args=None,
+            dispatch_one=dispatch_one,
+            query_rows=colony.query_rows,
+            run_id="t",
+        )
+    )
+    assert out["result"]["remaining"] == 0
+    gaps = [b - a for a, b in zip(starts, starts[1:], strict=False)]
+    assert len(gaps) == 3
+    # 0.08, not 0.1: coarse timers (Windows ~15ms) jitter the measured gap.
+    # Without the fix the queued workers start ~0s apart.
+    assert all(gap >= 0.08 for gap in gaps), f"starts closer than min_interval: {gaps}"
+
+
 def test_rerun_is_resume():
     colony = FakeColony(["a", "b", "c"])
     first = _run(colony)
