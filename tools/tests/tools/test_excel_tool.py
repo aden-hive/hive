@@ -843,6 +843,17 @@ class TestExcelSql:
         assert result["success"] is True
         assert result["columns"] == ["created_at", "updated_at", "deleted_flag"]
 
+    def test_sql_keyword_in_string_literal_blocked(self, excel_tools, basic_xlsx, tmp_path):
+        """A keyword inside a string literal is still blocked, on purpose: the check doesn't parse SQL."""
+        with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):
+            result = excel_tools["excel_sql"](
+                path="basic.xlsx",
+                agent_id=TEST_AGENT_ID,
+                query="SELECT * FROM data WHERE city = 'delete'",
+            )
+
+        assert result["error"] == "'DELETE' is not allowed in queries"
+
     def test_sql_keyword_after_select_blocked(self, excel_tools, basic_xlsx, tmp_path):
         """A disallowed keyword appearing as a whole word is still blocked."""
         with patch("aden_tools.tools.file_system_toolkits.security.AGENT_SANDBOXES_DIR", str(tmp_path)):

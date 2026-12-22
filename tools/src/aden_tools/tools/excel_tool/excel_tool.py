@@ -488,7 +488,9 @@ def register_tools(mcp: FastMCP) -> None:
                 "EXECUTE",
             ]
             # Match whole words only, so column names such as created_at or
-            # updated_at aren't mistaken for CREATE or UPDATE.
+            # updated_at aren't mistaken for CREATE or UPDATE. A keyword inside
+            # a string literal (WHERE action = 'delete') is still blocked: we
+            # don't parse SQL here, so we err on the side of rejecting.
             for keyword in disallowed:
                 if re.search(rf"\b{keyword}\b", query_upper):
                     return {"error": f"'{keyword}' is not allowed in queries"}
