@@ -45,7 +45,8 @@ uv run python -c "import framework; import aden_tools; print('Setup complete')"
 
 ## Building Your First Agent
 
-Agents are not included by default in a fresh clone.
+For the built-in queens, skip to [Running an Agent](#running-an-agent).
+The following options are for creating a custom agent package.
 
 Agents are created using Claude Code or by manual creation in the
 exports/ directory. Until an agent exists, agent validation and run
@@ -143,14 +144,34 @@ hive/
 
 ## Running an Agent
 
+After quickstart, you can use the built-in queens directly from the dashboard;
+you do not need to create an agent package in `exports/` for this workflow.
+Quickstart opens the dashboard for you. To reopen it from the repository root:
+
+**Linux / macOS:**
+
 ```bash
-# Launch the web dashboard in your browser
-hive open
-
-# Run a specific agent
-hive run exports/my_agent --input '{"task": "Your input here"}'
-
+./hive open
 ```
+
+**Windows (PowerShell):**
+
+```powershell
+.\hive.ps1 open
+```
+
+If your browser does not open automatically, visit http://127.0.0.1:8787.
+
+1. On the home screen, describe a task and choose the queen to send it to.
+   Alternatively, choose a ready-made prompt from the **Prompt Library**.
+2. For a first task, try: “Draft a three-post content calendar about open-source
+   software. Keep it as a draft; do not publish anything.”
+3. Review the queen’s response in the conversation. If she proposes a colony
+   to carry out a larger task, review the proposal before approving it.
+4. Open **Action Plan** in the queen conversation to follow task progress.
+   If a colony uses a tracker, its **Data** tab shows the collected results.
+
+For the code-first workflow, see [Building on Hive](./building-on-hive.md).
 
 ## API Keys Setup
 
@@ -188,7 +209,7 @@ PYTHONPATH=exports uv run python -m my_agent test --type success
 
 ## Next Steps
 
-1. **Dashboard**: Run `hive open` to launch the web dashboard
+1. **Dashboard**: [Run your first task](#running-an-agent) in the web dashboard
 2. **Detailed Setup**: See [environment-setup.md](./environment-setup.md)
 3. **Developer Guide**: See [developer-guide.md](./developer-guide.md)
 4. **Build Agents**: Use the files-tools `initialize_and_build_agent` tool in Claude Code
