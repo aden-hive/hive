@@ -277,6 +277,24 @@ def test_validate_sql_load_extension_as_substring_is_ok() -> None:
         # able to disable row-level tracking by dropping them.
         "DROP TRIGGER _tracker_chg__leads__ins",
         'DROP TRIGGER "_tracker_chg__leads__upd"',
+        # Schema-qualified protected names.
+        "DELETE FROM main._tracker_meta",
+        'DELETE FROM "main"."_tracker_meta"',
+        "DELETE FROM [main].[_tracker_meta]",
+        "DELETE FROM `main`.`_tracker_meta`",
+        'DELETE FROM main."_tracker_meta"',
+        "DELETE FROM main . _tracker_meta",
+        "CREATE INDEX idx_evil ON main._tracker_registry (table_name)",
+        "DROP TRIGGER main._tracker_chg__leads__ins",
+        # Quoted identifiers glued directly to keywords (no whitespace).
+        'DELETE FROM"_tracker_meta"',
+        "DELETE FROM[_tracker_meta]",
+        "DELETE FROM`_tracker_meta`",
+        "UPDATE\"_tracker_meta\"SET value='x'",
+        "INSERT INTO\"_tracker_meta\"VALUES('k','v','t')",
+        'DROP TABLE"main"."_tracker_meta"',
+        'WITH x AS (SELECT 1) DELETE FROM"_tracker_registry"',
+        'DROP TABLE IF EXISTS"_tracker_registry"',
     ],
 )
 def test_validate_sql_rejects_protected_namespace(sql: str) -> None:
