@@ -252,22 +252,9 @@ def _register_verified(
     register_subdomain_enumerator(mcp)
     register_risk_scorer(mcp)
 
-    # --- Credentials required ---
-    register_web_search(mcp, credentials=credentials)
-    register_github(mcp, credentials=credentials)
-    register_email(mcp, credentials=credentials)
-    register_gmail(mcp, credentials=credentials)
-    register_hubspot(mcp, credentials=credentials)
-    register_calendar(mcp, credentials=credentials)
-    register_discord(mcp, credentials=credentials)
-    register_exa_search(mcp, credentials=credentials)
-    register_news(mcp, credentials=credentials)
-    register_slack(mcp, credentials=credentials)
-    register_telegram(mcp, credentials=credentials)
-    register_google_docs(mcp, credentials=credentials)
-    register_google_maps(mcp, credentials=credentials)
+    # --- Additional verified integrations ---
+    # Notion is not registered in the credentials section above.
     register_notion(mcp, credentials=credentials)
-    register_account_info(mcp, credentials=credentials)
 
     _VERIFIED_TOOL_NAMES.update(set(mcp._tool_manager._tools.keys()) - _verified_before)
 
