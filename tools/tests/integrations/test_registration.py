@@ -140,3 +140,37 @@ class TestExpectedToolsRegistered:
         # Every registered tool must be in the return list
         for name in registered:
             assert name in returned_names, f"Tool '{name}' is registered but not in register_all_tools() return list"
+
+
+def test_verified_tool_registrations_are_unique():
+    """Verified tools must not be registered more than once."""
+    import ast
+    from collections import Counter
+    from pathlib import Path
+
+    source_path = (
+        Path(__file__).resolve().parents[2]
+        / "src"
+        / "aden_tools"
+        / "tools"
+        / "__init__.py"
+    )
+    module = ast.parse(source_path.read_text())
+    function = next(
+        node for node in module.body
+        if isinstance(node, ast.FunctionDef)
+        and node.name == "_register_verified"
+    )
+
+    calls = [
+        node.func.id
+        for node in ast.walk(function)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id.startswith("register_")
+    ]
+    duplicates = sorted(
+        name for name, count in Counter(calls).items() if count > 1
+    )
+
+    assert not duplicates, f"Duplicate registrations found: {duplicates}"
