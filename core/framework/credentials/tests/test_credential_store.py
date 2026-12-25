@@ -21,6 +21,7 @@ from pydantic import SecretStr
 
 from framework.credentials import (
     CompositeStorage,
+    CredentialDecryptionError,
     CredentialKey,
     CredentialKeyNotFoundError,
     CredentialNotFoundError,
@@ -359,6 +360,44 @@ class TestCompositeStorage:
 
         assert primary.exists("test")
         assert not fallback.exists("test")
+
+    @pytest.fixture
+    def unreadable(self, tmp_path):
+        """Encrypted storage whose file for "test" cannot be decrypted."""
+        storage = EncryptedFileStorage(tmp_path)
+        storage._cred_path("test").write_bytes(b"not a fernet token")
+        return storage
+
+    def test_fallback_when_primary_unreadable(self, unreadable, monkeypatch):
+        """Test that an unreadable primary does not hide a valid env var."""
+        monkeypatch.setenv("TEST_API_KEY", "from-env")
+        storage = CompositeStorage(unreadable, [EnvVarStorage({"test": "TEST_API_KEY"})])
+
+        assert storage.load("test").get_key("api_key") == "from-env"
+
+    def test_unreadable_fallback_does_not_stop_lookup(self, unreadable, monkeypatch):
+        """Test that fallbacks after an unreadable one are still tried."""
+        monkeypatch.setenv("TEST_API_KEY", "from-env")
+        storage = CompositeStorage(InMemoryStorage(), [unreadable, EnvVarStorage({"test": "TEST_API_KEY"})])
+
+        assert storage.load("test").get_key("api_key") == "from-env"
+
+    @pytest.mark.parametrize("unreadable_first", [True, False])
+    def test_unreadable_credential_not_reported_missing(self, unreadable, unreadable_first):
+        """Test that the error surfaces when no other storage has the credential."""
+        primary, fallback = (unreadable, InMemoryStorage()) if unreadable_first else (InMemoryStorage(), unreadable)
+
+        with pytest.raises(CredentialDecryptionError):
+            CompositeStorage(primary, [fallback]).load("test")
+
+    def test_first_error_raised_when_all_storages_fail(self, unreadable):
+        """Test that the primary's error wins over a fallback's."""
+        primary = InMemoryStorage()
+        error = CredentialDecryptionError("primary failed")
+        with patch.object(primary, "load", side_effect=error), pytest.raises(CredentialDecryptionError) as raised:
+            CompositeStorage(primary, [unreadable]).load("test")
+
+        assert raised.value is error
 
 
 class TestStaticProvider:

@@ -20,7 +20,7 @@ from typing import Any
 
 from pydantic import SecretStr
 
-from .models import CredentialDecryptionError, CredentialKey, CredentialObject, CredentialType
+from .models import CredentialDecryptionError, CredentialError, CredentialKey, CredentialObject, CredentialType
 
 logger = logging.getLogger(__name__)
 
@@ -604,18 +604,27 @@ class CompositeStorage(CredentialStorage):
         self._primary.save(credential)
 
     def load(self, credential_id: str) -> CredentialObject | None:
-        """Load from primary, then fallbacks."""
-        # Try primary first
-        credential = self._primary.load(credential_id)
-        if credential is not None:
-            return credential
+        """
+        Load from primary, then fallbacks.
 
-        # Try fallbacks
-        for fallback in self._fallbacks:
-            credential = fallback.load(credential_id)
+        A storage that raises CredentialError does not end the lookup. If no other
+        storage has the credential, the first error is raised, so a credential that
+        cannot be read is not reported as missing.
+        """
+        first_error: CredentialError | None = None
+        for storage in (self._primary, *self._fallbacks):
+            try:
+                credential = storage.load(credential_id)
+            except CredentialError as e:
+                logger.warning("%s could not load credential '%s': %s", type(storage).__name__, credential_id, e)
+                if first_error is None:
+                    first_error = e
+                continue
             if credential is not None:
                 return credential
 
+        if first_error is not None:
+            raise first_error
         return None
 
     def delete(self, credential_id: str) -> bool:
