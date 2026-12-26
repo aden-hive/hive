@@ -676,6 +676,68 @@ def _strip_identifier(name: str) -> str:
     return name.strip('`"[](),;')
 
 
+def _tokenize_sql_identifiers(stmt: str) -> list[str]:
+    """Tokenize string/comment-stripped SQL into words, quoted identifiers, and ``.``.
+
+    Unlike ``str.split()``, this separates quoted identifiers glued directly to
+    keywords (e.g. ``DELETE FROM"_tracker_meta"``, ``UPDATE"_tracker_meta"SET``)
+    and isolates ``.`` so schema-qualified names (``main._tracker_meta``) can
+    be resolved to their unqualified table name.
+    """
+    tokens: list[str] = []
+    i = 0
+    n = len(stmt)
+    while i < n:
+        c = stmt[i]
+        if c.isspace():
+            i += 1
+            continue
+        if c in ('"', "`"):
+            quote = c
+            j = i + 1
+            while j < n:
+                if stmt[j] == quote:
+                    if j + 1 < n and stmt[j + 1] == quote:
+                        j += 2
+                        continue
+                    j += 1
+                    break
+                j += 1
+            tokens.append(stmt[i:j])
+            i = j
+            continue
+        if c == "[":
+            j = stmt.find("]", i + 1)
+            if j == -1:
+                tokens.append(stmt[i:])
+                break
+            tokens.append(stmt[i : j + 1])
+            i = j + 1
+            continue
+        if c.isalnum() or c == "_":
+            j = i + 1
+            while j < n and (stmt[j].isalnum() or stmt[j] == "_"):
+                j += 1
+            tokens.append(stmt[i:j])
+            i = j
+            continue
+        if c == ".":
+            tokens.append(".")
+        i += 1
+    return tokens
+
+
+def _extract_table_name(tokens: list[str], idx: int) -> str:
+    """Read a possibly schema-qualified table name starting at ``idx``."""
+    if idx >= len(tokens) or tokens[idx] == ".":
+        return ""
+    name = _strip_identifier(tokens[idx])
+    while idx + 2 < len(tokens) and tokens[idx + 1] == ".":
+        idx += 2
+        name = _strip_identifier(tokens[idx])
+    return name
+
+
 def _referenced_tables_for_mutation(stmt: str) -> list[str]:
     """Best-effort extraction of table names targeted by a mutating stmt.
 
@@ -685,7 +747,7 @@ def _referenced_tables_for_mutation(stmt: str) -> list[str]:
     ``_*`` tables, and the queen has no legitimate reason to drop the
     registry (she has a tracker_register_writable helper for it).
     """
-    tokens = stmt.split()
+    tokens = _tokenize_sql_identifiers(stmt)
     if not tokens:
         return []
     head = tokens[0].upper()
@@ -696,7 +758,8 @@ def _referenced_tables_for_mutation(stmt: str) -> list[str]:
         # INSERT [OR REPLACE|IGNORE|...] INTO <name>
         for i, t in enumerate(rest_upper):
             if t == "INTO" and i + 1 < len(rest):
-                return [_strip_identifier(rest[i + 1])]
+                name = _extract_table_name(rest, i + 1)
+                return [name] if name else []
         return []
 
     if head == "UPDATE":
@@ -705,14 +768,16 @@ def _referenced_tables_for_mutation(stmt: str) -> list[str]:
         if rest_upper[:1] == ["OR"] and len(rest_upper) >= 2:
             i = 2
         if i < len(rest):
-            return [_strip_identifier(rest[i])]
+            name = _extract_table_name(rest, i)
+            return [name] if name else []
         return []
 
     if head == "DELETE":
         # DELETE FROM <name>
         for i, t in enumerate(rest_upper):
             if t == "FROM" and i + 1 < len(rest):
-                return [_strip_identifier(rest[i + 1])]
+                name = _extract_table_name(rest, i + 1)
+                return [name] if name else []
         return []
 
     if head == "TRUNCATE":
@@ -722,7 +787,8 @@ def _referenced_tables_for_mutation(stmt: str) -> list[str]:
         if rest_upper[:1] == ["TABLE"]:
             i = 1
         if i < len(rest):
-            return [_strip_identifier(rest[i])]
+            name = _extract_table_name(rest, i)
+            return [name] if name else []
         return []
 
     if head in ("CREATE", "DROP", "ALTER"):
@@ -748,18 +814,18 @@ def _referenced_tables_for_mutation(stmt: str) -> list[str]:
             i += 2
         names: list[str] = []
         if i < len(rest):
-            names.append(_strip_identifier(rest[i]))
+            names.append(_extract_table_name(rest, i))
         # CREATE INDEX <idx> ON <table>: protect the target table too.
         if kind == "INDEX":
             for j in range(i + 1, len(rest_upper)):
                 if rest_upper[j] == "ON" and j + 1 < len(rest):
-                    names.append(_strip_identifier(rest[j + 1]))
+                    names.append(_extract_table_name(rest, j + 1))
                     break
         # CREATE TRIGGER <trg> ... ON <table>: protect target table.
         if kind == "TRIGGER":
             for j in range(i + 1, len(rest_upper)):
                 if rest_upper[j] == "ON" and j + 1 < len(rest):
-                    names.append(_strip_identifier(rest[j + 1]))
+                    names.append(_extract_table_name(rest, j + 1))
                     break
         return [n for n in names if n]
 
