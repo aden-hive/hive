@@ -1967,12 +1967,20 @@ async def create_queen(
             # - RESTORE:              None -> AgentLoop restores from disk, waits for /chat
             # - FRESH + initial_prompt:     -> queen responds to the real prompt immediately
             # - FRESH + no initial_prompt:  -> None -> AgentLoop waits for the first /chat
+            # - RESUMED + initial_prompt:   -> queued as input for the restored conversation
             #
-            # The third case matters for the classify→createNewSession→chat
+            # The no-prompt case matters for the classify→createNewSession→chat
             # bootstrap: if the frontend doesn't pass initial_prompt, we must
             # NOT invent a phantom "Hello" — that used to concatenate with the
             # real first chat message and confuse the model.
-            ctx.input_data = {"user_request": None if _is_restore_mode else (initial_prompt or None)}
+            #
+            # The last case is a session forked by task_create(new_session=true):
+            # its folder already holds the handoff brief. AgentLoop reads
+            # input_data only when it opens a new conversation, so a prompt
+            # left there would be dropped and the cold-resume guard would park
+            # the queen as "interrupted".
+            _prompt_joins_history = bool(initial_prompt and session.queen_resume_from and await conversation_store.read_parts())
+            ctx.input_data = {"user_request": None if _prompt_joins_history else (initial_prompt or None)}
 
             # Publish the initial prompt as a CLIENT_INPUT_RECEIVED event so
             # it appears in the SSE stream and persists to events.jsonl for
@@ -1988,6 +1996,8 @@ async def create_queen(
                         data={"content": initial_prompt},
                     )
                 )
+            if _prompt_joins_history:
+                await agent_loop.inject_event(initial_prompt, is_client_input=True)
 
             logger.info(
                 "Queen %s in %s phase with %d tools: %s",
